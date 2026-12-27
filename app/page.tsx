@@ -11,7 +11,7 @@ type View =
   | { name: "error"; title: string; message: string; retry: "camera" | "shutter" };
 
 
-const MAX_EDGE = 1568;
+const MAX_EDGE = 1400;
 const TAP_GUARD_MS = 700;
 
 
@@ -168,48 +168,24 @@ export default function Home() {
       });
 
 
+      const rawText = await res.text();
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
+        let msg = "Error (" + res.status + "). Tap to try again.";
+        try {
+          const parsed = JSON.parse(rawText) as { error?: string };
+          if (parsed.error) msg = parsed.error;
+        } catch {}
         setView({
           name: "error",
           title: "Solve failed",
-          message: (data as { error?: string }).error || "Error (" + res.status + "). Tap to try again.",
+          message: msg,
           retry: "shutter",
         });
         return;
       }
 
 
-      if (!res.body) {
-        const text = await res.text();
-        setView({ name: "result", text: text.trim() || "No answer returned." });
-        return;
-      }
-
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let fullText = "";
-
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        fullText += decoder.decode(value, { stream: true });
-        if (fullText.trim()) {
-          setView({ name: "result", text: fullText.trim() });
-        }
-      }
-
-
-      if (!fullText.trim()) {
-        setView({
-          name: "error",
-          title: "No answer",
-          message: "Claude returned an empty response. Tap to retry.",
-          retry: "shutter",
-        });
-      }
+      setView({ name: "result", text: rawText.trim() || "No answer returned." });
     } catch (err) {
       const detail = err instanceof Error ? err.message : "Connection dropped";
       setView({
