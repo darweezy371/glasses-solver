@@ -11,7 +11,7 @@ type View =
   | { name: "error"; title: string; message: string; retry: "camera" | "shutter" };
 
 
-const MAX_EDGE = 1568;
+const MAX_EDGE = 2048;
 const TAP_GUARD_MS = 700;
 
 
@@ -62,8 +62,8 @@ export default function Home() {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: "environment",
-          width: { ideal: 3840 },
-          height: { ideal: 2160 },
+          width: { ideal: 4032 },
+          height: { ideal: 3024 },
         },
         audio: false,
       });
@@ -116,7 +116,8 @@ export default function Home() {
 
 
     const video = videoRef.current;
-    if (!video || !video.videoWidth) {
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!video || !video.videoWidth || !track) {
       setView({
         name: "error",
         title: "Camera starting",
@@ -127,15 +128,37 @@ export default function Home() {
     }
 
 
-    const vw = video.videoWidth;
-    const vh = video.videoHeight;
+    setView({ name: "solving" });
+
+
+    let source: CanvasImageSource = video;
+    let srcW = video.videoWidth;
+    let srcH = video.videoHeight;
+
+
+    // Try hardware still-photo capture first for full sensor sharpness
+    try {
+      const WinWithCapture = window as unknown as {
+        ImageCapture?: new (t: MediaStreamTrack) => { takePhoto: () => Promise<Blob> };
+      };
+      if (WinWithCapture.ImageCapture) {
+        const capturer = new WinWithCapture.ImageCapture(track);
+        const blob = await capturer.takePhoto();
+        const bitmap = await createImageBitmap(blob);
+        source = bitmap;
+        srcW = bitmap.width;
+        srcH = bitmap.height;
+      }
+    } catch {
+      // Fall back cleanly to the live video frame
+    }
 
 
     const cropFactor = zoom === 2 ? 0.5 : 1.0;
-    const cropW = Math.round(vw * cropFactor);
-    const cropH = Math.round(vh * cropFactor);
-    const sx = Math.round((vw - cropW) / 2);
-    const sy = Math.round((vh - cropH) / 2);
+    const cropW = Math.round(srcW * cropFactor);
+    const cropH = Math.round(srcH * cropFactor);
+    const sx = Math.round((srcW - cropW) / 2);
+    const sy = Math.round((srcH - cropH) / 2);
 
 
     const scale = Math.min(1, MAX_EDGE / Math.max(cropW, cropH));
@@ -150,11 +173,8 @@ export default function Home() {
     if (!ctx) return;
 
 
-    ctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, outW, outH);
-    const image = canvas.toDataURL("image/jpeg", 0.92);
-
-
-    setView({ name: "solving" });
+    ctx.drawImage(source, sx, sy, cropW, cropH, 0, 0, outW, outH);
+    const image = canvas.toDataURL("image/jpeg", 0.94);
 
 
     try {
