@@ -11,7 +11,7 @@ type View =
   | { name: "error"; title: string; message: string; retry: "camera" | "shutter" };
 
 
-const MAX_EDGE = 2000;
+const MAX_EDGE = 2400;
 const TAP_GUARD_MS = 700;
 
 
@@ -48,7 +48,7 @@ export default function Home() {
 
 
   const [view, setView] = useState<View>({ name: "camera" });
-  const [zoom, setZoom] = useState<1 | 2.5>(2.5);
+  const [zoom, setZoom] = useState<1 | 2>(2);
   const [configured, setConfigured] = useState<boolean>(true);
 
 
@@ -131,7 +131,7 @@ export default function Home() {
     const vh = video.videoHeight;
 
 
-    const cropFactor = zoom === 2.5 ? 0.4 : 1.0;
+    const cropFactor = zoom === 2 ? 0.5 : 1.0;
     const cropW = Math.round(vw * cropFactor);
     const cropH = Math.round(vh * cropFactor);
     const sx = Math.round((vw - cropW) / 2);
@@ -239,7 +239,7 @@ export default function Home() {
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            setZoom((z) => (z === 2.5 ? 1 : 2.5));
+            setZoom((z) => (z === 2 ? 1 : 2));
           }}
           style={{
             background: "#18181b",
@@ -276,14 +276,14 @@ export default function Home() {
               width: "100%",
               height: "100%",
               objectFit: "cover",
-              transform: zoom === 2.5 ? "scale(2.5)" : "scale(1)",
+              transform: zoom === 2 ? "scale(2)" : "scale(1)",
               transformOrigin: "center center",
             }}
           />
           <div
             style={{
               position: "absolute",
-              inset: "20%",
+              inset: "22%",
               border: "2px dashed rgba(74, 222, 128, 0.85)",
               borderRadius: "12px",
               pointerEvents: "none",
