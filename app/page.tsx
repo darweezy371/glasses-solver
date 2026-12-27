@@ -131,7 +131,6 @@ export default function Home() {
     const vh = video.videoHeight;
 
 
-    // 2.5x zoom crops to the center 40% so tiny exponents stay sharp from far away
     const cropFactor = zoom === 2.5 ? 0.4 : 1.0;
     const cropW = Math.round(vw * cropFactor);
     const cropH = Math.round(vh * cropFactor);
@@ -151,12 +150,10 @@ export default function Home() {
     if (!ctx) return;
 
 
-    // Boost contrast slightly so tiny exponents like 2 vs 3 separate cleanly from screen pixels
     ctx.filter = "contrast(1.25) grayscale(0.5)";
     ctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, outW, outH);
 
 
-    // Use lossless PNG first so JPEG compression never blurs curved digits; fallback to high-quality JPEG if too large
     let image = canvas.toDataURL("image/png");
     if (image.length > 3_800_000) {
       image = canvas.toDataURL("image/jpeg", 0.98);
@@ -182,7 +179,7 @@ export default function Home() {
         setView({
           name: "error",
           title: "Solve failed",
-          message: data.error || Error (${res.status}). Tap to try again.,
+          message: data.error || "Error (" + res.status + "). Tap to try again.",
           retry: "shutter",
         });
         return;
