@@ -150,14 +150,8 @@ export default function Home() {
     if (!ctx) return;
 
 
-    ctx.filter = "contrast(1.25) grayscale(0.5)";
     ctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, outW, outH);
-
-
-    let image = canvas.toDataURL("image/png");
-    if (image.length > 3_800_000) {
-      image = canvas.toDataURL("image/jpeg", 0.98);
-    }
+    const image = canvas.toDataURL("image/jpeg", 0.95);
 
 
     setView({ name: "solving" });
