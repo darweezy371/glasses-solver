@@ -113,7 +113,7 @@ export async function POST(request: Request) {
       if (res.status === 401) return fail("API key was rejected. Check ANTHROPIC_API_KEY.", 502);
       if (res.status === 429) return fail("Rate limit reached. Wait a moment and retry.", 429);
       if (res.status === 529) return fail("Claude is busy. Try again.", 503);
-      return fail(data.error?.message ?? Claude API error (${res.status})., 502);
+      return fail(data.error?.message ?? "Claude API error (" + res.status + ").", 502);
     }
 
 
