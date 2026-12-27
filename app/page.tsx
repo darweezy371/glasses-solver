@@ -48,7 +48,7 @@ export default function Home() {
 
 
   const [view, setView] = useState<View>({ name: "camera" });
-  const [zoom, setZoom] = useState<1 | 2>(2);
+  const [zoom, setZoom] = useState<1 | 2>(1);
   const [configured, setConfigured] = useState<boolean>(true);
 
 
@@ -274,15 +274,17 @@ export default function Home() {
               transformOrigin: "center center",
             }}
           />
-          <div
-            style={{
-              position: "absolute",
-              inset: "22%",
-              border: "2px dashed rgba(74, 222, 128, 0.85)",
-              borderRadius: "12px",
-              pointerEvents: "none",
-            }}
-          />
+          {zoom === 2 && (
+            <div
+              style={{
+                position: "absolute",
+                inset: "22%",
+                border: "2px dashed rgba(74, 222, 128, 0.85)",
+                borderRadius: "12px",
+                pointerEvents: "none",
+              }}
+            />
+          )}
         </div>
       )}
 
@@ -299,7 +301,7 @@ export default function Home() {
             textAlign: "center",
           }}
         >
-          Reading &amp; verifying math...
+          Reading &amp; solving...
         </div>
       )}
 
@@ -351,7 +353,7 @@ export default function Home() {
       >
         {view.name === "result"
           ? "Swipe to read • Tap top bar for next photo"
-          : "Center question inside green box"}
+          : "Tap anywhere to capture & solve"}
       </div>
     </main>
   );
