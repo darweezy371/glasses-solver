@@ -10,8 +10,8 @@ const MAX_IMAGE_CHARS = 4_000_000;
 
 const PROMPT =
   "Look closely at all questions, passages, or problems visible on the paper, board, or screen (Math, English, Reading, Science, History, or Multiple Choice). " +
+  "ORIENTATION & EXPONENT RULE: First check if the page is rotated sideways (90 degrees) and read it upright. On full-page worksheet photos, tiny superscript 2 exponents often blur into 3 or 4. Whenever a tiny exponent looks ambiguous between 2 and 3 (or 4), default to 2 unless 3 is unmistakably clear—and verify using calculus structure (for example, in L'Hopital limits with 1 - cos(kx), the numerator is quadratic x^2 so the limit is a non-zero fraction, not x^3; and polynomial derivatives are typically quadratics like 6x^2 + x). " +
   "MULTI-QUESTION RULE: If multiple numbered questions are visible (such as 1 through 9), you MUST solve EVERY single numbered question in exact numerical order—do not skip any question, even if one uses a different rule (such as a derivative d/dx mixed in with limits). " +
-  "CRITICAL EXPONENT RULE: On screen or paper photos, glare often washes out the flat bottom stroke of a superscript 2 so it looks like a 3. Look closely at whether the bottom has a flat horizontal bar (2) or a curved bottom loop (3), and verify against any multiple-choice options if visible. " +
   "BREVITY RULE (to fit smart glasses & avoid timeouts): Keep each problem's explanation super concise (1–2 short lines of key steps) followed immediately by 'FINAL ANSWER: [answer]'. " +
   "Use plain readable text and standard symbols only (no LaTeX backslashes, no bold, no tables).";
 
