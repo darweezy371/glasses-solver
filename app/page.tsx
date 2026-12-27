@@ -62,10 +62,8 @@ export default function Home() {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: "environment",
-          width: { ideal: 4032, min: 1920 },
-          height: { ideal: 3024, min: 1080 },
-          // @ts-expect-error resizeMode prevents browser downscaling on mobile WebViews
-          resizeMode: "none",
+          width: { ideal: 4032 },
+          height: { ideal: 3024 },
         },
         audio: false,
       });
