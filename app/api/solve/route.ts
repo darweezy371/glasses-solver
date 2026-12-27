@@ -10,7 +10,7 @@ const MAX_IMAGE_CHARS = 4_000_000;
 
 const PROMPT =
   "Look closely at the question, passage, or problem on the paper, board, or screen (Math, English, Reading, Science, History, or Multiple Choice). " +
-  "Even if the photo is dim, low-contrast, or slightly soft, always read and solve the main visible problem—use context and any multiple-choice options to confirm faint symbols or exponents (such as 2 vs 3). " +
+  "CRITICAL EXPONENT RULE: On laptop/Chromebook photos, screen glare often washes out the flat bottom stroke of a superscript 2 so it looks like a 3. Whenever you see a superscript 2 or 3, look closely at whether the bottom has a flat horizontal bar (2) or a curved bottom loop (3), and if multiple-choice options are visible, check which exponent produces one of the listed answer choices! " +
   "1) Briefly state the exact question, limit, or equation you read. " +
   "2) Work out the solution carefully step by step. " +
   "3) End with 'FINAL ANSWER: [letter and/or exact answer]' clearly labeled. " +
