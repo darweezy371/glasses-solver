@@ -3,17 +3,17 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 
-const MODEL = "claude-sonnet-4-6";
+const MODEL = "claude-opus-4-6";
 const API_URL = "https://api." + "anthropic.com" + "/v1/messages";
 const MAX_IMAGE_CHARS = 4_000_000;
 
 
 const PROMPT =
   "Look closely at the question, passage, or problem on the paper, board, or screen (Math, English, Reading, Science, History, or Multiple Choice). " +
-  "1) Briefly state the exact question/equation you see (watch exponents 2 vs 3, signs, and answer letters). " +
-  "2) Give a concise step-by-step solution or text evidence. " +
+  "1) Transcribe the exact question, equation, or key text you see so nothing is misread—pay close attention to exponents (2 vs 3), minus signs, and answer letters (A, B, C, D). " +
+  "2) Work out the solution carefully step by step and verify your work. " +
   "3) End with 'FINAL ANSWER: [letter and/or exact answer]' clearly labeled. " +
-  "Keep the entire response brief and punchy for a small 600x600 smart glasses display using plain text and standard symbols only (no LaTeX backslashes, no bold, no tables). " +
+  "Keep the visible explanation concise for a small 600x600 smart glasses display using plain readable text and standard symbols only (no LaTeX backslashes, no bold, no tables). " +
   "If the image is too blurry or cut off to read, say so on the first line and do not guess.";
 
 
@@ -77,10 +77,10 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: 1800,
+        max_tokens: 2800,
         thinking: {
           type: "enabled",
-          budget_tokens: 1024,
+          budget_tokens: 1800,
         },
         messages: [
           {
