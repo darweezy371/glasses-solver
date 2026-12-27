@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 
-const MODEL = "claude-sonnet-4-6";
+const MODEL = "claude-opus-4-6";
 const API_URL = "https://api." + "anthropic.com" + "/v1/messages";
 const MAX_IMAGE_CHARS = 4_000_000;
 
@@ -78,7 +78,7 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: 3000,
+        max_tokens: 2600,
         thinking: {
           type: "enabled",
           budget_tokens: 1024,
