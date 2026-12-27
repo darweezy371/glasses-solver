@@ -10,7 +10,7 @@ const MAX_IMAGE_CHARS = 4_000_000;
 
 const PROMPT =
   "Look closely at the math problem or question on the paper, board, or Chromebook screen. " +
-  "1) Transcribe the exact problem, numbers, signs, and exponents you see so nothing is misread. " +
+  "1) Transcribe the exact problem, numbers, signs, and exponents you see. Pay extra close attention to tiny superscripts and exponents—carefully distinguish whether an exponent is 2 (flat bottom base) versus 3 (curved bottom loop), and check multiple-choice options or context clues if helpful. " +
   "2) Work out the math carefully step by step and verify your algebra and calculus rules. " +
   "3) End with 'FINAL ANSWER: [answer]' clearly labeled. " +
   "Format for a small 600x600 smart glasses display: use plain readable text and standard symbols only, " +
@@ -55,6 +55,8 @@ export async function POST(request: Request) {
 
 
   const raw = typeof body.image === "string" ? body.image : "";
+  const isPng = raw.startsWith("data:image/png");
+  const mediaType = isPng ? "image/png" : "image/jpeg";
   const image = raw.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, "").trim();
 
 
@@ -89,7 +91,7 @@ export async function POST(request: Request) {
                 type: "image",
                 source: {
                   type: "base64",
-                  media_type: "image/jpeg",
+                  media_type: mediaType,
                   data: image,
                 },
               },
@@ -111,7 +113,7 @@ export async function POST(request: Request) {
       if (res.status === 401) return fail("API key was rejected. Check ANTHROPIC_API_KEY.", 502);
       if (res.status === 429) return fail("Rate limit reached. Wait a moment and retry.", 429);
       if (res.status === 529) return fail("Claude is busy. Try again.", 503);
-      return fail(data.error?.message ?? `Claude API error (${res.status}).`, 502);
+      return fail(data.error?.message ?? Claude API error (${res.status})., 502);
     }
 
 
