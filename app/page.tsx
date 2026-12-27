@@ -168,24 +168,24 @@ export default function Home() {
       });
 
 
-      const rawText = await res.text();
+      const data = (await res.json().catch(() => ({}))) as {
+        solution?: string;
+        error?: string;
+      };
+
+
       if (!res.ok) {
-        let msg = "Error (" + res.status + "). Tap to try again.";
-        try {
-          const parsed = JSON.parse(rawText) as { error?: string };
-          if (parsed.error) msg = parsed.error;
-        } catch {}
         setView({
           name: "error",
           title: "Solve failed",
-          message: msg,
+          message: data.error || "Error (" + res.status + "). Tap to try again.",
           retry: "shutter",
         });
         return;
       }
 
 
-      setView({ name: "result", text: rawText.trim() || "No answer returned." });
+      setView({ name: "result", text: data.solution || "No answer returned." });
     } catch (err) {
       const detail = err instanceof Error ? err.message : "Connection dropped";
       setView({
