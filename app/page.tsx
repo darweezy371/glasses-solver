@@ -13,6 +13,7 @@ type View =
 
 const MAX_EDGE = 1200;
 const TAP_GUARD_MS = 700;
+const SOLVE_TIMEOUT_MS = 45000;
 
 
 function cameraError(err: unknown): View {
@@ -44,6 +45,7 @@ function accessHeaders(): Record<string, string> {
 export default function Home() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const mountedAtRef = useRef<number>(0);
 
 
@@ -89,6 +91,7 @@ export default function Home() {
 
     startCamera();
     return () => {
+      abortRef.current?.abort();
       streamRef.current?.getTracks().forEach((t) => t.stop());
     };
   }, [startCamera]);
@@ -96,7 +99,15 @@ export default function Home() {
 
   const snapAndSolve = useCallback(async () => {
     if (Date.now() - mountedAtRef.current < TAP_GUARD_MS) return;
-    if (view.name === "solving") return;
+
+
+    // Allow tapping while THINKING... to cancel and reset immediately
+    if (view.name === "solving") {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      setView({ name: "camera" });
+      return;
+    }
 
 
     if (view.name === "error") {
@@ -154,6 +165,11 @@ export default function Home() {
     const image = canvas.toDataURL("image/jpeg", 0.80);
 
 
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const timer = setTimeout(() => controller.abort(), SOLVE_TIMEOUT_MS);
+
+
     setView({ name: "solving" });
 
 
@@ -165,7 +181,11 @@ export default function Home() {
           ...accessHeaders(),
         },
         body: JSON.stringify({ image }),
+        signal: controller.signal,
       });
+
+
+      clearTimeout(timer);
 
 
       const data = (await res.json().catch(() => ({}))) as {
@@ -187,13 +207,17 @@ export default function Home() {
 
       setView({ name: "result", text: data.solution || "No answer returned." });
     } catch (err) {
-      const detail = err instanceof Error ? err.message : "Connection dropped";
+      clearTimeout(timer);
+      const isAbort = err instanceof Error && err.name === "AbortError";
+      const detail = isAbort ? "Request timed out (45s)" : err instanceof Error ? err.message : "Connection dropped";
       setView({
         name: "error",
         title: "Network error",
         message: detail + ". Check iPhone Bluetooth/internet and tap to retry.",
         retry: "shutter",
       });
+    } finally {
+      abortRef.current = null;
     }
   }, [view, zoom, startCamera]);
 
@@ -228,7 +252,7 @@ export default function Home() {
           {!configured
             ? "MISSING API KEY"
             : view.name === "solving"
-            ? "THINKING..."
+            ? "THINKING... (TAP TO CANCEL)"
             : view.name === "result"
             ? "TAP TOP TO SNAP NEXT"
             : "AIM & TAP TO SOLVE"}
@@ -308,6 +332,8 @@ export default function Home() {
           }}
         >
           Reading &amp; solving...
+          <br />
+          (Tap anywhere to cancel)
         </div>
       )}
 
