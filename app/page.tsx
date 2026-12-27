@@ -1,6 +1,8 @@
 "use client";
 
+
 import { useCallback, useEffect, useRef, useState } from "react";
+
 
 type View =
   | { name: "camera" }
@@ -8,8 +10,10 @@ type View =
   | { name: "result"; text: string }
   | { name: "error"; title: string; message: string; retry: "camera" | "shutter" };
 
-const MAX_EDGE = 1568;
+
+const MAX_EDGE = 2400;
 const TAP_GUARD_MS = 700;
+
 
 function cameraError(err: unknown): View {
   const name = err instanceof Error ? err.name : "";
@@ -30,226 +34,325 @@ function cameraError(err: unknown): View {
   };
 }
 
+
 function accessHeaders(): Record<string, string> {
   const code = new URLSearchParams(window.location.search).get("code");
   return code ? { "x-access-code": code } : {};
 }
 
-export default function Home() {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const cameraRequest = useRef(0);
-  const cardRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const busy = useRef(false);
-  const shownAt = useRef(0);
-  const [view, setView] = useState<View>({ name: "camera" });
-  const [ready, setReady] = useState(false);
 
-  const stopCamera = useCallback(() => {
-    cameraRequest.current += 1;
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    streamRef.current = null;
-  }, []);
+export default function Home() {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const mountedAtRef = useRef<number>(0);
+
+
+  const [view, setView] = useState<View>({ name: "camera" });
+  const [zoom, setZoom] = useState<1 | 2>(2);
+  const [configured, setConfigured] = useState<boolean>(true);
+
 
   const startCamera = useCallback(async () => {
-    stopCamera();
-    const request = cameraRequest.current;
-    setReady(false);
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    setView({ name: "camera" });
+
+
     try {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error("unsupported");
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
-      if (request !== cameraRequest.current) {
-        stream.getTracks().forEach((track) => track.stop());
-        return;
-      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: "environment",
+          width: { ideal: 3840 },
+          height: { ideal: 2160 },
+        },
+        audio: false,
+      });
       streamRef.current = stream;
-      // Ask for a sharper picture after opening. "ideal" values cannot cause OverconstrainedError.
-      await stream
-        .getVideoTracks()[0]
-        ?.applyConstraints({ width: { ideal: 1280 }, height: { ideal: 1280 } })
-        .catch(() => undefined);
-      const video = videoRef.current;
-      if (!video || request !== cameraRequest.current) return;
-      video.srcObject = stream;
-      await video.play().catch(() => undefined);
-    } catch (err) {
-      if (request === cameraRequest.current) setView(cameraError(err));
-    }
-  }, [stopCamera]);
-
-  // Open the camera on load and warn early if the server has no API key.
-  useEffect(() => {
-    let active = true;
-    void startCamera();
-    fetch("/api/solve", { cache: "no-store" })
-      .then((res) => res.json())
-      .then((data: { configured?: boolean }) => {
-        if (active && data.configured === false) {
-          setView({
-            name: "error",
-            title: "API key missing",
-            message: "Add ANTHROPIC_API_KEY in your Vercel project settings, redeploy, then tap.",
-            retry: "shutter",
-          });
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-      stopCamera();
-    };
-  }, [startCamera, stopCamera]);
-
-  // The glasses can end the camera stream while the display sleeps.
-  useEffect(() => {
-    const onVisible = () => {
-      if (document.visibilityState !== "visible") return;
-      const track = streamRef.current?.getVideoTracks()[0];
-      if (track?.readyState === "ended") void startCamera();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [startCamera]);
-
-  const capture = useCallback(async () => {
-    const video = videoRef.current;
-    if (busy.current || !video || !video.videoWidth) return;
-    busy.current = true;
-
-    try {
-      const scale = Math.min(1, MAX_EDGE / Math.max(video.videoWidth, video.videoHeight));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.round(video.videoWidth * scale);
-      canvas.height = Math.round(video.videoHeight * scale);
-      const context = canvas.getContext("2d");
-      if (!context) throw new Error("Could not read the camera frame.");
-      context.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const image = canvas.toDataURL("image/jpeg", 0.85).replace(/^data:image\/jpeg;base64,/, "");
-
-      setView({ name: "solving" });
-      const res = await fetch("/api/solve", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...accessHeaders() },
-        body: JSON.stringify({ image }),
-        signal: AbortSignal.timeout(65_000),
-      });
-      const data = (await res.json().catch(() => ({}))) as { solution?: string; error?: string };
-      if (!res.ok || !data.solution) {
-        throw new Error(data.error || `Server error (${res.status}).`);
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
       }
-      setView({ name: "result", text: data.solution });
     } catch (err) {
-      const timedOut = err instanceof Error && err.name === "TimeoutError";
-      setView({
-        name: "error",
-        title: "Could not solve",
-        message: timedOut
-          ? "The request timed out. Check your connection."
-          : err instanceof Error
-            ? err.message
-            : "Unknown error.",
-        retry: "shutter",
-      });
-    } finally {
-      busy.current = false;
-      shownAt.current = Date.now();
+      setView(cameraError(err));
     }
   }, []);
 
-  // One action for taps, temple taps and Enter/Space: what it does depends on the screen.
-  const activate = useCallback(() => {
+
+  useEffect(() => {
+    mountedAtRef.current = Date.now();
+    fetch("/api/solve")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d && d.configured === false) setConfigured(false);
+      })
+      .catch(() => {});
+
+
+    startCamera();
+    return () => {
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+    };
+  }, [startCamera]);
+
+
+  const snapAndSolve = useCallback(async () => {
+    if (Date.now() - mountedAtRef.current < TAP_GUARD_MS) return;
     if (view.name === "solving") return;
-    if (view.name === "camera") {
-      void capture();
+
+
+    if (view.name === "error") {
+      if (view.retry === "camera") {
+        await startCamera();
+      } else {
+        setView({ name: "camera" });
+      }
       return;
     }
-    // Ignore an accidental double tap right after a new screen appears.
-    if (Date.now() - shownAt.current < TAP_GUARD_MS) return;
-    shownAt.current = Date.now();
-    const needsCamera =
-      (view.name === "error" && view.retry === "camera") ||
-      streamRef.current?.getVideoTracks()[0]?.readyState !== "live";
-    setView({ name: "camera" });
-    if (needsCamera) void startCamera();
-  }, [view, capture, startCamera]);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Enter" || event.key === " ") {
-        // Stops the focused button from also firing a click.
-        event.preventDefault();
-        if (!event.repeat) activate();
-      } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-        if (!cardRef.current) return;
-        event.preventDefault();
-        cardRef.current.scrollBy({ top: event.key === "ArrowDown" ? 180 : -180, behavior: "smooth" });
+
+    if (view.name === "result") {
+      setView({ name: "camera" });
+      return;
+    }
+
+
+    const video = videoRef.current;
+    if (!video || !video.videoWidth) {
+      setView({
+        name: "error",
+        title: "Camera starting",
+        message: "Wait one second and tap again.",
+        retry: "shutter",
+      });
+      return;
+    }
+
+
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+
+
+    const cropFactor = zoom === 2 ? 0.5 : 1.0;
+    const cropW = Math.round(vw * cropFactor);
+    const cropH = Math.round(vh * cropFactor);
+    const sx = Math.round((vw - cropW) / 2);
+    const sy = Math.round((vh - cropH) / 2);
+
+
+    const scale = Math.min(1, MAX_EDGE / Math.max(cropW, cropH));
+    const outW = Math.round(cropW * scale);
+    const outH = Math.round(cropH * scale);
+
+
+    const canvas = document.createElement("canvas");
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+
+    ctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, outW, outH);
+    const image = canvas.toDataURL("image/jpeg", 0.94);
+
+
+    setView({ name: "solving" });
+
+
+    try {
+      const res = await fetch("/api/solve", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...accessHeaders(),
+        },
+        body: JSON.stringify({ image }),
+      });
+
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setView({
+          name: "error",
+          title: "Solve failed",
+          message: data.error || Error (${res.status}). Tap to try again.,
+          retry: "shutter",
+        });
+        return;
       }
-    };
-    const onKeyUp = (event: KeyboardEvent) => {
-      if (event.key === " ") event.preventDefault();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
-    };
-  }, [activate]);
 
-  // Keep a button focused so the glasses always have something to activate.
-  useEffect(() => {
-    buttonRef.current?.focus({ preventScroll: true });
-  }, [view]);
 
-  const [answer, ...rest] = view.name === "result" ? view.text.split("\n") : [""];
+      setView({ name: "result", text: data.solution || "No answer returned." });
+    } catch {
+      setView({
+        name: "error",
+        title: "Network error",
+        message: "Check your iPhone connection and tap to retry.",
+        retry: "shutter",
+      });
+    }
+  }, [view, zoom, startCamera]);
+
 
   return (
-    <main>
-      <video
-        ref={videoRef}
-        className="screen preview"
-        autoPlay
-        playsInline
-        muted
-        onLoadedMetadata={() => setReady(true)}
-      />
+    <main
+      onClick={snapAndSolve}
+      style={{
+        width: "100vw",
+        height: "100vh",
+        backgroundColor: "#000",
+        color: "#fff",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+        padding: "20px",
+        boxSizing: "border-box",
+        overflow: "hidden",
+        fontFamily: "system-ui, sans-serif",
+        cursor: "pointer",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          zIndex: 10,
+        }}
+      >
+        <span style={{ fontSize: "20px", fontWeight: 700, color: "#4ade80" }}>
+          {!configured
+            ? "MISSING API KEY"
+            : view.name === "solving"
+            ? "THINKING..."
+            : view.name === "result"
+            ? "TAP TOP TO SNAP NEXT"
+            : "AIM & TAP TO SOLVE"}
+        </span>
+
+
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setZoom((z) => (z === 2 ? 1 : 2));
+          }}
+          style={{
+            background: "#18181b",
+            color: "#fff",
+            border: "2px solid #4ade80",
+            borderRadius: "12px",
+            padding: "8px 16px",
+            fontSize: "20px",
+            fontWeight: 700,
+          }}
+        >
+          {zoom}x ZOOM
+        </button>
+      </div>
+
 
       {view.name === "camera" && (
-        <button ref={buttonRef} type="button" className="screen full-button" onClick={activate}>
-          <span className="label">{ready ? "Aim at the question" : "Starting camera..."}</span>
-          <span className="target" aria-hidden="true" />
-          <span className="label">Tap to solve</span>
-        </button>
+        <div
+          style={{
+            position: "relative",
+            flex: 1,
+            margin: "12px 0",
+            borderRadius: "16px",
+            overflow: "hidden",
+            border: "2px solid #333",
+          }}
+        >
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              transform: zoom === 2 ? "scale(2)" : "scale(1)",
+              transformOrigin: "center center",
+            }}
+          />
+          <div
+            style={{
+              position: "absolute",
+              inset: "22%",
+              border: "2px dashed rgba(74, 222, 128, 0.85)",
+              borderRadius: "12px",
+              pointerEvents: "none",
+            }}
+          />
+        </div>
       )}
+
 
       {view.name === "solving" && (
-        <div className="screen full-button solid" role="status">
-          <span className="spinner" aria-hidden="true" />
-          <p className="title">Taking photo &amp; solving...</p>
-          <p className="message">Hold on a few seconds</p>
+        <div
+          style={{
+            flex: 1,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: "26px",
+            color: "#4ade80",
+            textAlign: "center",
+          }}
+        >
+          Reading &amp; verifying math...
         </div>
       )}
 
-      {view.name === "error" && (
-        <button ref={buttonRef} type="button" className="screen full-button solid" onClick={activate}>
-          <span className="title" role="alert">{view.title}</span>
-          <span className="message">{view.message}</span>
-          <span className="label">Tap to try again</span>
-        </button>
-      )}
 
       {view.name === "result" && (
-        <div className="screen result" onClick={activate}>
-          <div ref={cardRef} className="card">
-            <p className="answer">{answer}</p>
-            {rest.join("\n").trim()}
-          </div>
-          <button ref={buttonRef} type="button" className="next">
-            Tap Anywhere for Next Question
-          </button>
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            flex: 1,
+            margin: "12px 0",
+            overflowY: "auto",
+            fontSize: "24px",
+            lineHeight: 1.4,
+            whiteSpace: "pre-wrap",
+            color: "#f8fafc",
+          }}
+        >
+          {view.text}
         </div>
       )}
+
+
+      {view.name === "error" && (
+        <div
+          style={{
+            flex: 1,
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "center",
+            gap: "12px",
+          }}
+        >
+          <div style={{ fontSize: "26px", fontWeight: 700, color: "#f87171" }}>
+            {view.title}
+          </div>
+          <div style={{ fontSize: "22px", lineHeight: 1.4, color: "#e2e8f0" }}>
+            {view.message}
+          </div>
+        </div>
+      )}
+
+
+      <div
+        style={{
+          textAlign: "center",
+          fontSize: "18px",
+          color: "#94a3b8",
+        }}
+      >
+        {view.name === "result"
+          ? "Swipe to read • Tap top bar for next photo"
+          : "Center question inside green box"}
+      </div>
     </main>
   );
 }
