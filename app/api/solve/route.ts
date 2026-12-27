@@ -9,12 +9,11 @@ const MAX_IMAGE_CHARS = 4_000_000;
 
 
 const PROMPT =
-  "Look closely at the question, passage, or problem on the paper, board, or screen (Math, English, Reading, Science, History, or Multiple Choice). " +
-  "CRITICAL EXPONENT RULE: On laptop/Chromebook photos, screen glare often washes out the flat bottom stroke of a superscript 2 so it looks like a 3. Whenever you see a superscript 2 or 3, look closely at whether the bottom has a flat horizontal bar (2) or a curved bottom loop (3), and if multiple-choice options are visible, check which exponent produces one of the listed answer choices! " +
-  "1) Briefly state the exact question, limit, or equation you read. " +
-  "2) Work out the solution carefully step by step. " +
-  "3) End with 'FINAL ANSWER: [letter and/or exact answer]' clearly labeled. " +
-  "Keep the visible explanation concise for a small 600x600 smart glasses display using plain readable text and standard symbols only (no LaTeX backslashes, no bold, no tables).";
+  "Look closely at all questions, passages, or problems visible on the paper, board, or screen (Math, English, Reading, Science, History, or Multiple Choice). " +
+  "MULTI-QUESTION RULE: If multiple numbered questions are visible (such as 1 through 9), you MUST solve EVERY single numbered question in exact numerical order—do not skip any question, even if one uses a different rule (such as a derivative d/dx mixed in with limits). " +
+  "CRITICAL EXPONENT RULE: On screen or paper photos, glare often washes out the flat bottom stroke of a superscript 2 so it looks like a 3. Look closely at whether the bottom has a flat horizontal bar (2) or a curved bottom loop (3), and verify against any multiple-choice options if visible. " +
+  "For each question: 1) Briefly state the problem number and equation/question. 2) Show concise step-by-step work. 3) State 'FINAL ANSWER: [answer]'. " +
+  "Keep formatting clean for a small 600x600 smart glasses display using plain readable text and standard symbols only (no LaTeX backslashes, no bold, no tables).";
 
 
 type AnthropicResponse = {
@@ -77,7 +76,7 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: 2800,
+        max_tokens: 4000,
         thinking: {
           type: "enabled",
           budget_tokens: 1800,
