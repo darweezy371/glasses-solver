@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 
-const MODEL = "claude-opus-4-6";
+const MODEL = "claude-sonnet-4-6";
 const API_URL = "https://api." + "anthropic.com" + "/v1/messages";
 const MAX_IMAGE_CHARS = 4_000_000;
 
@@ -16,6 +16,13 @@ const PROMPT =
   "1) [short equation/question] -> [1-line key step]\n" +
   "FINAL ANSWER: [answer]\n" +
   "When 1–2 questions are visible, show clear step-by-step work followed by 'FINAL ANSWER: [answer]'. Use plain text and standard symbols only (no LaTeX backslashes, no bold, no tables).";
+
+
+type AnthropicResponse = {
+  content?: { type: string; text?: string }[];
+  stop_reason?: string;
+  error?: { message?: string };
+};
 
 
 const fail = (error: string, status: number) => Response.json({ error }, { status });
@@ -62,7 +69,7 @@ export async function POST(request: Request) {
 
 
   try {
-    const upstream = await fetch(API_URL, {
+    const res = await fetch(API_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -71,11 +78,10 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: 6000,
-        stream: true,
+        max_tokens: 3000,
         thinking: {
           type: "enabled",
-          budget_tokens: 1200,
+          budget_tokens: 1024,
         },
         messages: [
           {
@@ -100,63 +106,29 @@ export async function POST(request: Request) {
     });
 
 
-    if (!upstream.ok || !upstream.body) {
-      const errData = await upstream.json().catch(() => ({}));
-      const msg = (errData as { error?: { message?: string } }).error?.message;
-      return fail(msg ?? "Claude API error (" + upstream.status + ").", 502);
+    const data = (await res.json().catch(() => ({}))) as AnthropicResponse;
+
+
+    if (!res.ok) {
+      if (res.status === 401) return fail("API key was rejected. Check ANTHROPIC_API_KEY.", 502);
+      if (res.status === 429) return fail("Rate limit reached. Wait a moment and retry.", 429);
+      if (res.status === 529) return fail("Claude is busy. Try again.", 503);
+      return fail(data.error?.message ?? "Claude API error (" + res.status + ").", 502);
     }
 
 
-    const encoder = new TextEncoder();
-    const decoder = new TextDecoder();
+    let solution = (data.content ?? [])
+      .filter((block) => block.type === "text")
+      .map((block) => block.text ?? "")
+      .join("")
+      .trim();
 
 
-    const stream = new ReadableStream({
-      async start(controller) {
-        controller.enqueue(encoder.encode(" "));
-        const reader = upstream.body!.getReader();
-        let buffer = "";
+    if (!solution) return fail("Claude returned no answer. Retake the photo.", 502);
+    if (data.stop_reason === "max_tokens") solution += "\n(answer cut off)";
 
 
-        try {
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split("\n");
-            buffer = lines.pop() ?? "";
-
-
-            for (const line of lines) {
-              if (!line.startsWith("data: ")) continue;
-              const payload = line.slice(6).trim();
-              if (!payload || payload === "[DONE]") continue;
-              try {
-                const evt = JSON.parse(payload) as {
-                  type?: string;
-                  delta?: { type?: string; text?: string };
-                };
-                if (evt.type === "content_block_delta" && evt.delta?.type === "text_delta" && evt.delta.text) {
-                  controller.enqueue(encoder.encode(evt.delta.text));
-                }
-              } catch {
-                // ignore keepalive lines
-              }
-            }
-          }
-        } finally {
-          controller.close();
-        }
-      },
-    });
-
-
-    return new Response(stream, {
-      headers: {
-        "Content-Type": "text/plain; charset=utf-8",
-        "Cache-Control": "no-cache",
-      },
-    });
+    return Response.json({ solution });
   } catch (err) {
     const timedOut = err instanceof Error && err.name === "TimeoutError";
     return fail(timedOut ? "Claude took too long. Try again." : "Could not reach Claude.", 502);
