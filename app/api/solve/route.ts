@@ -2,14 +2,17 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const MODEL = "claude-sonnet-4-6";
-const API_URL = "https://api.anthropic.com/v1/messages";
+
+const MODEL = "claude-opus-4-6";
+const API_URL = "https://api." + "anthropic.com" + "/v1/messages";
 const MAX_IMAGE_CHARS = 4_000_000; // stays under Vercel's 4.5 MB request limit
 
+
 const PROMPT =
-  "Look at the image of the paper or Chromebook screen. Find the main question or math problem. " +
-  "Put the direct answer (or the correct multiple-choice letter and answer) on the very first line, " +
-  "followed by 2 to 4 short bullet points showing the steps or explanation. " +
+  "Look closely at the math problem or question on the paper or Chromebook screen. " +
+  "1) Transcribe the exact problem, numbers, and exponents you see so nothing is misread. " +
+  "2) Work out the math carefully step by step. " +
+  "3) End with 'FINAL ANSWER: [answer]' clearly labeled. " +
   "Format for a small 600x600 smart glasses display: use plain readable text and standard symbols only, " +
   "with zero LaTeX backslashes or markdown tables. Do not use markdown bold or headings. " +
   "If the image is too blurry or cut off to read, say so on the first line and do not guess.";
