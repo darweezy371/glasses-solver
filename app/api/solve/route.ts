@@ -77,7 +77,7 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: 2048,
+        max_tokens: 3500,
         thinking: {
           type: "enabled",
           budget_tokens: 1024,
