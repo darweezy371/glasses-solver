@@ -151,7 +151,7 @@ export default function Home() {
 
 
     ctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, outW, outH);
-    const image = canvas.toDataURL("image/jpeg", 0.88);
+    const image = canvas.toDataURL("image/jpeg", 0.85);
 
 
     setView({ name: "solving" });
@@ -168,24 +168,54 @@ export default function Home() {
       });
 
 
-      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
         setView({
           name: "error",
           title: "Solve failed",
-          message: data.error || "Error (" + res.status + "). Tap to try again.",
+          message: (data as { error?: string }).error || "Error (" + res.status + "). Tap to try again.",
           retry: "shutter",
         });
         return;
       }
 
 
-      setView({ name: "result", text: data.solution || "No answer returned." });
-    } catch {
+      if (!res.body) {
+        const text = await res.text();
+        setView({ name: "result", text: text.trim() || "No answer returned." });
+        return;
+      }
+
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let fullText = "";
+
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        fullText += decoder.decode(value, { stream: true });
+        if (fullText.trim()) {
+          setView({ name: "result", text: fullText.trim() });
+        }
+      }
+
+
+      if (!fullText.trim()) {
+        setView({
+          name: "error",
+          title: "No answer",
+          message: "Claude returned an empty response. Tap to retry.",
+          retry: "shutter",
+        });
+      }
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : "Connection dropped";
       setView({
         name: "error",
         title: "Network error",
-        message: "Check your iPhone connection and tap to retry.",
+        message: detail + ". Check iPhone Bluetooth/internet and tap to retry.",
         retry: "shutter",
       });
     }
