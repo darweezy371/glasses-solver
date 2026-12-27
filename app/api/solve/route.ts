@@ -10,11 +10,11 @@ const MAX_IMAGE_CHARS = 4_000_000;
 
 const PROMPT =
   "Look closely at the question, passage, or problem on the paper, board, or screen (Math, English, Reading, Science, History, or Multiple Choice). " +
-  "1) Transcribe the exact question, equation, or key text you see so nothing is misread—pay close attention to exponents (2 vs 3), minus signs, and answer letters (A, B, C, D). " +
-  "2) Work out the solution carefully step by step and verify your work. " +
+  "Even if the photo is dim, low-contrast, or slightly soft, always read and solve the main visible problem—use context and any multiple-choice options to confirm faint symbols or exponents (such as 2 vs 3). " +
+  "1) Briefly state the exact question, limit, or equation you read. " +
+  "2) Work out the solution carefully step by step. " +
   "3) End with 'FINAL ANSWER: [letter and/or exact answer]' clearly labeled. " +
-  "Keep the visible explanation concise for a small 600x600 smart glasses display using plain readable text and standard symbols only (no LaTeX backslashes, no bold, no tables). " +
-  "If the image is too blurry or cut off to read, say so on the first line and do not guess.";
+  "Keep the visible explanation concise for a small 600x600 smart glasses display using plain readable text and standard symbols only (no LaTeX backslashes, no bold, no tables).";
 
 
 type AnthropicResponse = {
