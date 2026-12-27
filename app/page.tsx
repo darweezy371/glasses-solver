@@ -11,7 +11,7 @@ type View =
   | { name: "error"; title: string; message: string; retry: "camera" | "shutter" };
 
 
-const MAX_EDGE = 2400;
+const MAX_EDGE = 2000;
 const TAP_GUARD_MS = 700;
 
 
@@ -48,7 +48,7 @@ export default function Home() {
 
 
   const [view, setView] = useState<View>({ name: "camera" });
-  const [zoom, setZoom] = useState<1 | 2>(2);
+  const [zoom, setZoom] = useState<1 | 2.5>(2.5);
   const [configured, setConfigured] = useState<boolean>(true);
 
 
@@ -131,7 +131,8 @@ export default function Home() {
     const vh = video.videoHeight;
 
 
-    const cropFactor = zoom === 2 ? 0.5 : 1.0;
+    // 2.5x zoom crops to the center 40% so tiny exponents stay sharp from far away
+    const cropFactor = zoom === 2.5 ? 0.4 : 1.0;
     const cropW = Math.round(vw * cropFactor);
     const cropH = Math.round(vh * cropFactor);
     const sx = Math.round((vw - cropW) / 2);
@@ -150,8 +151,16 @@ export default function Home() {
     if (!ctx) return;
 
 
+    // Boost contrast slightly so tiny exponents like 2 vs 3 separate cleanly from screen pixels
+    ctx.filter = "contrast(1.25) grayscale(0.5)";
     ctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, outW, outH);
-    const image = canvas.toDataURL("image/jpeg", 0.94);
+
+
+    // Use lossless PNG first so JPEG compression never blurs curved digits; fallback to high-quality JPEG if too large
+    let image = canvas.toDataURL("image/png");
+    if (image.length > 3_800_000) {
+      image = canvas.toDataURL("image/jpeg", 0.98);
+    }
 
 
     setView({ name: "solving" });
@@ -233,7 +242,7 @@ export default function Home() {
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            setZoom((z) => (z === 2 ? 1 : 2));
+            setZoom((z) => (z === 2.5 ? 1 : 2.5));
           }}
           style={{
             background: "#18181b",
@@ -270,14 +279,14 @@ export default function Home() {
               width: "100%",
               height: "100%",
               objectFit: "cover",
-              transform: zoom === 2 ? "scale(2)" : "scale(1)",
+              transform: zoom === 2.5 ? "scale(2.5)" : "scale(1)",
               transformOrigin: "center center",
             }}
           />
           <div
             style={{
               position: "absolute",
-              inset: "22%",
+              inset: "20%",
               border: "2px dashed rgba(74, 222, 128, 0.85)",
               borderRadius: "12px",
               pointerEvents: "none",
