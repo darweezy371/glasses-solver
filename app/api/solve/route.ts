@@ -10,17 +10,10 @@ const MAX_IMAGE_CHARS = 4_000_000;
 
 const PROMPT =
   "Look closely at all questions, passages, or problems visible on the paper, board, or screen (Math, English, Reading, Science, History, or Multiple Choice). " +
-  "ORIENTATION & EXPONENT RULE: First check if the page is rotated sideways (90 degrees) and read it upright. On full-page worksheet photos, tiny superscript 2 exponents often blur into 3 or 4. Whenever a tiny exponent looks ambiguous between 2 and 3 (or 4), default to 2 unless 3 is unmistakably clear—and verify using calculus structure (for example, in L'Hopital limits with 1 - cos(kx), the numerator is quadratic x^2 so the limit is a non-zero fraction, not x^3; and polynomial derivatives are typically quadratics like 6x^2 + x). " +
+  "ORIENTATION & EXPONENT RULE: First check if the page is rotated sideways (90 degrees) and read it upright. On full-page worksheet photos, tiny superscript 2 exponents often blur into 3 or 4. Whenever a tiny exponent looks ambiguous between 2 and 3 (or 4), default to 2 unless 3 or 4 is unmistakably clear—and verify using calculus structure (for example, in L'Hopital limits with 1 - cos(kx), the numerator is quadratic x^2 so the limit is a non-zero fraction, not x^3; and polynomial derivatives are typically quadratics like 6x^2 + x). " +
   "MULTI-QUESTION RULE: If multiple numbered questions are visible (such as 1 through 9), you MUST solve EVERY single numbered question in exact numerical order—do not skip any question, even if one uses a different rule (such as a derivative d/dx mixed in with limits). " +
-  "BREVITY RULE (to fit smart glasses & avoid timeouts): Keep each problem's explanation super concise (1–2 short lines of key steps) followed immediately by 'FINAL ANSWER: [answer]'. " +
+  "BREVITY RULE (to fit smart glasses): Keep each problem's explanation super concise (1–2 short lines of key steps) followed immediately by 'FINAL ANSWER: [answer]'. " +
   "Use plain readable text and standard symbols only (no LaTeX backslashes, no bold, no tables).";
-
-
-type AnthropicResponse = {
-  content?: { type: string; text?: string }[];
-  stop_reason?: string;
-  error?: { message?: string };
-};
 
 
 const fail = (error: string, status: number) => Response.json({ error }, { status });
@@ -67,7 +60,7 @@ export async function POST(request: Request) {
 
 
   try {
-    const res = await fetch(API_URL, {
+    const upstream = await fetch(API_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -77,6 +70,7 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         model: MODEL,
         max_tokens: 2400,
+        stream: true,
         thinking: {
           type: "enabled",
           budget_tokens: 1200,
@@ -104,29 +98,64 @@ export async function POST(request: Request) {
     });
 
 
-    const data = (await res.json().catch(() => ({}))) as AnthropicResponse;
-
-
-    if (!res.ok) {
-      if (res.status === 401) return fail("API key was rejected. Check ANTHROPIC_API_KEY.", 502);
-      if (res.status === 429) return fail("Rate limit reached. Wait a moment and retry.", 429);
-      if (res.status === 529) return fail("Claude is busy. Try again.", 503);
-      return fail(data.error?.message ?? "Claude API error (" + res.status + ").", 502);
+    if (!upstream.ok || !upstream.body) {
+      const errData = await upstream.json().catch(() => ({}));
+      const msg = (errData as { error?: { message?: string } }).error?.message;
+      return fail(msg ?? "Claude API error (" + upstream.status + ").", 502);
     }
 
 
-    let solution = (data.content ?? [])
-      .filter((block) => block.type === "text")
-      .map((block) => block.text ?? "")
-      .join("")
-      .trim();
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
 
 
-    if (!solution) return fail("Claude returned no answer. Retake the photo.", 502);
-    if (data.stop_reason === "max_tokens") solution += "\n(answer cut off)";
+    const stream = new ReadableStream({
+      async start(controller) {
+        // Send an immediate space byte so Meta's WebView sees an active response right away
+        controller.enqueue(encoder.encode(" "));
+        const reader = upstream.body!.getReader();
+        let buffer = "";
 
 
-    return Response.json({ solution });
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split("\n");
+            buffer = lines.pop() ?? "";
+
+
+            for (const line of lines) {
+              if (!line.startsWith("data: ")) continue;
+              const payload = line.slice(6).trim();
+              if (!payload || payload === "[DONE]") continue;
+              try {
+                const evt = JSON.parse(payload) as {
+                  type?: string;
+                  delta?: { type?: string; text?: string };
+                };
+                if (evt.type === "content_block_delta" && evt.delta?.type === "text_delta" && evt.delta.text) {
+                  controller.enqueue(encoder.encode(evt.delta.text));
+                }
+              } catch {
+                // ignore non-JSON keepalive lines
+              }
+            }
+          }
+        } finally {
+          controller.close();
+        }
+      },
+    });
+
+
+    return new Response(stream, {
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-cache",
+      },
+    });
   } catch (err) {
     const timedOut = err instanceof Error && err.name === "TimeoutError";
     return fail(timedOut ? "Claude took too long. Try again." : "Could not reach Claude.", 502);
