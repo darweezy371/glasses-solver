@@ -12,8 +12,8 @@ const PROMPT =
   "Look closely at all questions, passages, or problems visible on the paper, board, or screen (Math, English, Reading, Science, History, or Multiple Choice). " +
   "MULTI-QUESTION RULE: If multiple numbered questions are visible (such as 1 through 9), you MUST solve EVERY single numbered question in exact numerical order—do not skip any question, even if one uses a different rule (such as a derivative d/dx mixed in with limits). " +
   "CRITICAL EXPONENT RULE: On screen or paper photos, glare often washes out the flat bottom stroke of a superscript 2 so it looks like a 3. Look closely at whether the bottom has a flat horizontal bar (2) or a curved bottom loop (3), and verify against any multiple-choice options if visible. " +
-  "For each question: 1) Briefly state the problem number and equation/question. 2) Show concise step-by-step work. 3) State 'FINAL ANSWER: [answer]'. " +
-  "Keep formatting clean for a small 600x600 smart glasses display using plain readable text and standard symbols only (no LaTeX backslashes, no bold, no tables).";
+  "BREVITY RULE (to fit smart glasses & avoid timeouts): Keep each problem's explanation super concise (1–2 short lines of key steps) followed immediately by 'FINAL ANSWER: [answer]'. " +
+  "Use plain readable text and standard symbols only (no LaTeX backslashes, no bold, no tables).";
 
 
 type AnthropicResponse = {
@@ -76,10 +76,10 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: 4000,
+        max_tokens: 2400,
         thinking: {
           type: "enabled",
-          budget_tokens: 1800,
+          budget_tokens: 1200,
         },
         messages: [
           {
