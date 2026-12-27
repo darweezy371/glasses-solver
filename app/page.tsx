@@ -11,7 +11,7 @@ type View =
   | { name: "error"; title: string; message: string; retry: "camera" | "shutter" };
 
 
-const MAX_EDGE = 2400;
+const MAX_EDGE = 1568;
 const TAP_GUARD_MS = 700;
 
 
@@ -151,7 +151,7 @@ export default function Home() {
 
 
     ctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, outW, outH);
-    const image = canvas.toDataURL("image/jpeg", 0.95);
+    const image = canvas.toDataURL("image/jpeg", 0.92);
 
 
     setView({ name: "solving" });
