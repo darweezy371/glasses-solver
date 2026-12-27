@@ -9,10 +9,10 @@ const MAX_IMAGE_CHARS = 4_000_000;
 
 
 const PROMPT =
-  "Look closely at the math problem or question on the paper, board, or Chromebook screen. " +
-  "1) Transcribe the exact problem, numbers, signs, and exponents you see. Pay extra close attention to tiny superscripts and exponents—carefully distinguish whether an exponent is 2 (flat bottom base) versus 3 (curved bottom loop), and check multiple-choice options or context clues if helpful. " +
-  "2) Work out the math carefully step by step and verify your algebra and calculus rules. " +
-  "3) End with 'FINAL ANSWER: [answer]' clearly labeled. " +
+  "Look closely at the question, passage, or problem on the paper, board, or screen (this could be Math, English, Reading Comprehension, Grammar, Science, History, or Multiple Choice). " +
+  "1) Transcribe the exact question, key passage lines, or equation you see so nothing is misread—pay close attention to exponents (2 vs 3), signs, and answer choices (A, B, C, D). " +
+  "2) Solve or analyze it carefully step by step: for Math/Science, verify all calculations; for English/Reading/History, cite the specific evidence or grammar rule from the text. " +
+  "3) End with 'FINAL ANSWER: [letter and/or exact answer]' clearly labeled. " +
   "Format for a small 600x600 smart glasses display: use plain readable text and standard symbols only, " +
   "with zero LaTeX backslashes or markdown tables. Do not use markdown bold or headings. " +
   "If the image is too blurry or cut off to read, say so on the first line and do not guess.";
