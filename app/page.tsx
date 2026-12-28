@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 type View =
   | { name: "camera" }
-  | { name: "solving"; elapsed: number; preview: string; sizeKb: number }
+  | { name: "solving"; elapsed: number; sizeKb: number }
   | { name: "result"; text: string }
   | { name: "error"; title: string; message: string; retry: "camera" | "lastImage" };
 
@@ -36,7 +36,7 @@ function accessHeaders(): Record<string, string> {
   return code ? { "x-access-code": code } : {};
 }
 
-function encodeTinyWebpOrJpeg(
+function encodeTinyJpeg(
   source: CanvasImageSource,
   srcW: number,
   srcH: number,
@@ -49,10 +49,10 @@ function encodeTinyWebpOrJpeg(
   const sy = Math.round((srcH - cropH) / 2);
 
   const steps: [number, number][] = [
-    [512, 0.50],
-    [448, 0.42],
-    [384, 0.35],
-    [320, 0.30],
+    [480, 0.45],
+    [416, 0.38],
+    [352, 0.32],
+    [300, 0.28],
   ];
 
   let lastDataUrl: string | null = null;
@@ -67,13 +67,8 @@ function encodeTinyWebpOrJpeg(
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
 
-    ctx.filter = "grayscale(1) contrast(1.25)";
     ctx.drawImage(source, sx, sy, cropW, cropH, 0, 0, outW, outH);
-
-    const webp = canvas.toDataURL("image/webp", quality);
-    lastDataUrl = webp.startsWith("data:image/webp")
-      ? webp
-      : canvas.toDataURL("image/jpeg", quality);
+    lastDataUrl = canvas.toDataURL("image/jpeg", quality);
 
     if (lastDataUrl.length <= MAX_PAYLOAD_CHARS) {
       return lastDataUrl;
@@ -107,15 +102,6 @@ export default function Home() {
         },
         audio: false,
       });
-
-      const track = stream.getVideoTracks()[0];
-      if (track && "applyConstraints" in track) {
-        track
-          .applyConstraints({
-            advanced: [{ focusMode: "continuous" } as MediaTrackConstraintSet],
-          })
-          .catch(() => {});
-      }
 
       streamRef.current = stream;
       if (videoRef.current) {
@@ -158,7 +144,7 @@ export default function Home() {
     const startedAt = Date.now();
     const sizeKb = Math.max(1, Math.round((image.length * 3) / 4 / 1024));
 
-    setView({ name: "solving", elapsed: 0, preview: image, sizeKb });
+    setView({ name: "solving", elapsed: 0, sizeKb });
 
     try {
       const fetchPromise = fetch("/api/solve", {
@@ -188,7 +174,7 @@ export default function Home() {
         setView({
           name: "error",
           title: "Solve failed",
-          message: data.error || "Error (" + res.status + "). Tap to retry same photo.",
+          message: data.error || "Error (" + res.status + "). Tap to retry.",
           retry: "lastImage",
         });
         return;
@@ -244,7 +230,7 @@ export default function Home() {
       return;
     }
 
-    const image = encodeTinyWebpOrJpeg(
+    const image = encodeTinyJpeg(
       video,
       video.videoWidth,
       video.videoHeight,
@@ -353,46 +339,19 @@ export default function Home() {
       {view.name === "solving" && (
         <div
           style={{
-            position: "relative",
             flex: 1,
-            margin: "12px 0",
-            borderRadius: "16px",
-            overflow: "hidden",
-            border: "2px solid #4ade80",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
+            fontSize: "26px",
+            fontWeight: 700,
+            color: "#4ade80",
+            textAlign: "center",
           }}
         >
-          <img
-            src={view.preview}
-            alt="Captured question"
-            style={{
-              position: "absolute",
-              inset: 0,
-              width: "100%",
-              height: "100%",
-              objectFit: "contain",
-              opacity: 0.35,
-            }}
-          />
-          <div
-            style={{
-              position: "relative",
-              zIndex: 2,
-              fontSize: "24px",
-              fontWeight: 700,
-              color: "#4ade80",
-              textAlign: "center",
-              padding: "16px",
-              background: "rgba(0,0,0,0.65)",
-              borderRadius: "12px",
-            }}
-          >
-            Photo locked ({view.sizeKb}KB) — look away!
-            <br />
-            Solving... ({view.elapsed}s)
-          </div>
+          Photo locked ({view.sizeKb}KB) — look away!
+          <br />
+          Solving... ({view.elapsed}s)
         </div>
       )}
 
@@ -441,7 +400,7 @@ export default function Home() {
       >
         {view.name === "result"
           ? "Swipe to read • Tap top bar for next photo"
-          : "Tap anywhere to snap (auto-compressed ≤9KB)"}
+          : "Tap anywhere to snap (≤9KB JPEG)"}
       </div>
     </main>
   );
