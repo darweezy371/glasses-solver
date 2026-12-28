@@ -4,13 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 type View =
   | { name: "camera" }
-  | { name: "solving"; elapsed: number }
+  | { name: "solving"; status: string; elapsed: number }
   | { name: "result"; text: string }
   | { name: "error"; title: string; message: string; retry: "camera" | "lastImage" };
 
-const MAX_EDGE = 480;
+const MAX_EDGE = 896;
+const CHUNK_SIZE = 1500;
 const TAP_GUARD_MS = 500;
-const SOLVE_TIMEOUT_MS = 55000;
 
 function cameraError(err: unknown): View {
   const name = err instanceof Error ? err.name : "";
@@ -97,56 +97,78 @@ export default function Home() {
     return () => clearInterval(interval);
   }, [view.name]);
 
-  const sendImageToClaude = useCallback(async (image: string) => {
+  const sendImageInMicroChunks = useCallback(async (image: string) => {
     lastImageRef.current = image;
     const currentReq = ++reqIdRef.current;
-    const startedAt = Date.now();
+    const uploadId = Math.random().toString(36).slice(2, 10);
 
-    setView({ name: "solving", elapsed: 0 });
+    const chunks: string[] = [];
+    for (let offset = 0; offset < image.length; offset += CHUNK_SIZE) {
+      chunks.push(image.slice(offset, offset + CHUNK_SIZE));
+    }
+
+    setView({
+      name: "solving",
+      status: `Sending 1/${chunks.length}...`,
+      elapsed: 0,
+    });
 
     try {
-      const fetchPromise = fetch("/api/solve", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...accessHeaders(),
-        },
-        body: JSON.stringify({ image }),
-      });
+      for (let i = 0; i < chunks.length; i++) {
+        if (reqIdRef.current !== currentReq) return;
 
-      const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("Timed out after 55s")), SOLVE_TIMEOUT_MS)
-      );
+        setView((prev) =>
+          prev.name === "solving"
+            ? {
+                ...prev,
+                status:
+                  i === chunks.length - 1
+                    ? "Solving on Claude..."
+                    : `Sending ${i + 1}/${chunks.length}...`,
+              }
+            : prev
+        );
 
-      const res = await Promise.race([fetchPromise, timeoutPromise]);
-      if (reqIdRef.current !== currentReq) return;
+        const url =
+          `/api/solve?id=${uploadId}&i=${i}&n=${chunks.length}&d=` +
+          encodeURIComponent(chunks[i]);
 
-      const data = (await res.json().catch(() => ({}))) as {
-        solution?: string;
-        error?: string;
-      };
-
-      if (reqIdRef.current !== currentReq) return;
-
-      if (!res.ok) {
-        setView({
-          name: "error",
-          title: "Solve failed",
-          message: data.error || "Error (" + res.status + "). Tap to retry.",
-          retry: "lastImage",
+        const res = await fetch(url, {
+          method: "GET",
+          headers: accessHeaders(),
         });
-        return;
-      }
 
-      setView({ name: "result", text: data.solution || "No answer returned." });
+        if (reqIdRef.current !== currentReq) return;
+
+        const data = (await res.json().catch(() => ({}))) as {
+          solution?: string;
+          error?: string;
+        };
+
+        if (!res.ok) {
+          setView({
+            name: "error",
+            title: "Solve failed",
+            message: data.error || `Error (${res.status}). Tap to retry.`,
+            retry: "lastImage",
+          });
+          return;
+        }
+
+        if (i === chunks.length - 1) {
+          setView({
+            name: "result",
+            text: data.solution || "No answer returned.",
+          });
+        }
+      }
     } catch (err) {
       if (reqIdRef.current !== currentReq) return;
-      const secs = Math.round((Date.now() - startedAt) / 1000);
       const msg = err instanceof Error ? err.message : "Connection dropped";
       setView({
         name: "error",
         title: "Network error",
-        message: `${msg} at ${secs}s. Tap to retry.`,
+        message: `${msg}. Tap to retry.`,
         retry: "lastImage",
       });
     }
@@ -165,7 +187,7 @@ export default function Home() {
       if (view.retry === "camera") {
         await startCamera();
       } else if (lastImageRef.current) {
-        await sendImageToClaude(lastImageRef.current);
+        await sendImageInMicroChunks(lastImageRef.current);
       } else {
         setView({ name: "camera" });
       }
@@ -208,10 +230,10 @@ export default function Home() {
     if (!ctx) return;
 
     ctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, outW, outH);
-    const image = canvas.toDataURL("image/jpeg", 0.50);
+    const image = canvas.toDataURL("image/jpeg", 0.58);
 
-    await sendImageToClaude(image);
-  }, [view, zoom, startCamera, sendImageToClaude]);
+    await sendImageInMicroChunks(image);
+  }, [view, zoom, startCamera, sendImageInMicroChunks]);
 
   return (
     <main
@@ -244,7 +266,7 @@ export default function Home() {
           {!configured
             ? "MISSING API KEY"
             : view.name === "solving"
-            ? `SOLVING (${view.elapsed}s)`
+            ? `${view.status} (${view.elapsed}s)`
             : view.name === "result"
             ? "TAP TOP FOR NEXT PHOTO"
             : "AIM & TAP TO SOLVE"}
@@ -323,7 +345,7 @@ export default function Home() {
         >
           Photo locked — look away!
           <br />
-          Solving... ({view.elapsed}s)
+          {view.status} ({view.elapsed}s)
         </div>
       )}
 
@@ -372,7 +394,7 @@ export default function Home() {
       >
         {view.name === "result"
           ? "Swipe to read • Tap top bar for next photo"
-          : "Tap anywhere to solve (Fast 480p)"}
+          : "Tap anywhere to snap & solve on glasses"}
       </div>
     </main>
   );
