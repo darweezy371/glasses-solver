@@ -4,11 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 type View =
   | { name: "camera" }
-  | { name: "solving" }
+  | { name: "solving"; elapsed: number }
   | { name: "result"; text: string }
   | { name: "error"; title: string; message: string; retry: "camera" | "shutter" };
 
-const MAX_EDGE = 768;
+const MAX_EDGE = 1568;
 const TAP_GUARD_MS = 700;
 const SOLVE_TIMEOUT_MS = 58000;
 
@@ -36,6 +36,67 @@ function accessHeaders(): Record<string, string> {
   return code ? { "x-access-code": code } : {};
 }
 
+function sharpnessScore(ctx: CanvasRenderingContext2D, w: number, h: number): number {
+  const sampleW = Math.min(w, 320);
+  const sampleH = Math.min(h, 320);
+  const sx = Math.floor((w - sampleW) / 2);
+  const sy = Math.floor((h - sampleH) / 2);
+  const data = ctx.getImageData(sx, sy, sampleW, sampleH).data;
+  let sum = 0;
+  for (let y = 1; y < sampleH - 1; y += 2) {
+    for (let x = 1; x < sampleW - 1; x += 2) {
+      const i = (y * sampleW + x) * 4;
+      const center = data[i];
+      const right = data[i + 4];
+      const down = data[i + sampleW * 4];
+      sum += Math.abs(center - right) + Math.abs(center - down);
+    }
+  }
+  return sum;
+}
+
+async function captureSharpestFrame(
+  video: HTMLVideoElement,
+  zoom: 1 | 2
+): Promise<string | null> {
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  const cropFactor = zoom === 2 ? 0.5 : 1.0;
+  const cropW = Math.round(vw * cropFactor);
+  const cropH = Math.round(vh * cropFactor);
+  const sx = Math.round((vw - cropW) / 2);
+  const sy = Math.round((vh - cropH) / 2);
+
+  const scale = Math.min(1, MAX_EDGE / Math.max(cropW, cropH));
+  const outW = Math.round(cropW * scale);
+  const outH = Math.round(cropH * scale);
+
+  let bestDataUrl: string | null = null;
+  let bestScore = -1;
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) {
+      await new Promise((r) => setTimeout(r, 75));
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) continue;
+
+    ctx.filter = "grayscale(1) contrast(1.28)";
+    ctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, outW, outH);
+
+    const score = sharpnessScore(ctx, outW, outH);
+    if (score > bestScore) {
+      bestScore = score;
+      bestDataUrl = canvas.toDataURL("image/jpeg", 0.88);
+    }
+  }
+
+  return bestDataUrl;
+}
+
 export default function Home() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -60,6 +121,16 @@ export default function Home() {
         },
         audio: false,
       });
+
+      const track = stream.getVideoTracks()[0];
+      if (track && "applyConstraints" in track) {
+        track
+          .applyConstraints({
+            advanced: [{ focusMode: "continuous" } as MediaTrackConstraintSet],
+          })
+          .catch(() => {});
+      }
+
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
@@ -84,6 +155,16 @@ export default function Home() {
       streamRef.current?.getTracks().forEach((t) => t.stop());
     };
   }, [startCamera]);
+
+  useEffect(() => {
+    if (view.name !== "solving") return;
+    const interval = setInterval(() => {
+      setView((prev) =>
+        prev.name === "solving" ? { name: "solving", elapsed: prev.elapsed + 1 } : prev
+      );
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [view.name]);
 
   const snapAndSolve = useCallback(async () => {
     if (Date.now() - mountedAtRef.current < TAP_GUARD_MS) return;
@@ -120,33 +201,17 @@ export default function Home() {
       return;
     }
 
-    const vw = video.videoWidth;
-    const vh = video.videoHeight;
+    setView({ name: "solving", elapsed: 0 });
 
-    const cropFactor = zoom === 2 ? 0.5 : 1.0;
-    const cropW = Math.round(vw * cropFactor);
-    const cropH = Math.round(vh * cropFactor);
-    const sx = Math.round((vw - cropW) / 2);
-    const sy = Math.round((vh - cropH) / 2);
-
-    const scale = Math.min(1, MAX_EDGE / Math.max(cropW, cropH));
-    const outW = Math.round(cropW * scale);
-    const outH = Math.round(cropH * scale);
-
-    const canvas = document.createElement("canvas");
-    canvas.width = outW;
-    canvas.height = outH;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    ctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, outW, outH);
-    const image = canvas.toDataURL("image/jpeg", 0.65);
+    const image = await captureSharpestFrame(video, zoom);
+    if (!image) {
+      setView({ name: "camera" });
+      return;
+    }
 
     const controller = new AbortController();
     abortRef.current = controller;
     const timer = setTimeout(() => controller.abort(), SOLVE_TIMEOUT_MS);
-
-    setView({ name: "solving" });
 
     try {
       const res = await fetch("/api/solve", {
@@ -222,7 +287,7 @@ export default function Home() {
           {!configured
             ? "MISSING API KEY"
             : view.name === "solving"
-            ? "THINKING... (TAP TO CANCEL)"
+            ? `VERIFYING... (${view.elapsed}s)`
             : view.name === "result"
             ? "TAP TOP TO SNAP NEXT"
             : "AIM & TAP TO SOLVE"}
@@ -298,7 +363,7 @@ export default function Home() {
             textAlign: "center",
           }}
         >
-          Reading &amp; solving...
+          Reading &amp; double-checking... ({view.elapsed}s)
           <br />
           (Tap anywhere to cancel)
         </div>
@@ -349,7 +414,7 @@ export default function Home() {
       >
         {view.name === "result"
           ? "Swipe to read • Tap top bar for next photo"
-          : "Hold at arm's length (~2 ft) & tap to solve"}
+          : "Hold steady (~1.5–2 ft) & tap to solve"}
       </div>
     </main>
   );
