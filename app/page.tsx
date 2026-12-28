@@ -8,9 +8,9 @@ type View =
   | { name: "result"; text: string }
   | { name: "error"; title: string; message: string; retry: "camera" | "lastImage" };
 
-const MAX_EDGE = 960;
+const MAX_EDGE = 800;
 const TAP_GUARD_MS = 500;
-const SOLVE_TIMEOUT_MS = 55000;
+const SOLVE_TIMEOUT_MS = 20000;
 
 function cameraError(err: unknown): View {
   const name = err instanceof Error ? err.name : "";
@@ -60,7 +60,7 @@ function processToHighContrastJpeg(
 
   ctx.filter = "grayscale(1) contrast(1.28)";
   ctx.drawImage(source, sx, sy, cropW, cropH, 0, 0, outW, outH);
-  return canvas.toDataURL("image/jpeg", 0.7);
+  return canvas.toDataURL("image/jpeg", 0.68);
 }
 
 export default function Home() {
@@ -176,7 +176,7 @@ export default function Home() {
       clearTimeout(timer);
       const isAbort = err instanceof Error && err.name === "AbortError";
       const detail = isAbort
-        ? "Request timed out (55s)"
+        ? "Request timed out (20s)"
         : err instanceof Error
         ? err.message
         : "Connection dropped";
