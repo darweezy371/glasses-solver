@@ -1,28 +1,24 @@
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
 
-const MODEL = "claude-sonnet-4-6";
+const MODEL = "claude-haiku-4-5-20251001";
 const API_URL = "https://api." + "anthropic.com" + "/v1/messages";
 const MAX_IMAGE_CHARS = 4_000_000;
 
 const PROMPT =
-  "You are an ultra-accurate academic and math solver for smart glasses. Your #1 priority is getting EVERY SINGLE QUESTION 100% RIGHT across Math, English, Reading, Science, History, Government, and Multiple Choice.\n" +
-  "1. ORIENTATION & PIXEL-LEVEL READING: First check if the page is rotated sideways (90 degrees) and read it upright. Read every digit, negative sign, fraction bar, radical, and superscript exponent pixel-by-pixel before solving. Distinguish carefully between 2 (curved top + flat bottom base), 3 (two open curves on the left, no vertical stem), and 4 (sharp angular top/crossbar + vertical stem). Never guess or default an exponent to 2 unless you clearly see a curved top and flat horizontal base—confirm using surrounding algebraic or calculus structure.\n" +
-  "2. DOUBLE-CHECK EVERY QUESTION: Verify every copied number, negative sign, and exponent against the image, and double-check your math/logic (plug the answer back in, verify derivatives/limits, or re-check passage evidence/grammar rules) before writing each answer.\n" +
-  "3. SOLVE ALL QUESTIONS IN EXACT ORDER: If multiple numbered questions are visible (up to 10 or more, such as 1 through 10), solve EVERY single numbered question in exact numerical order—never skip, merge, or reorder any question.\n" +
-  "4. SMART GLASSES OUTPUT FORMAT (WORK FIRST, FINAL ANSWERS AT BOTTOM):\n" +
-  "- First, list the concise work/reasoning for each question in order:\n" +
-  "  • When 3 or more questions are visible, keep each line ultra-compact (strictly 1 short line per question):\n" +
-  "    For Math/Science: 1) [exact equation] -> [key step] = [answer]\n" +
-  "    For English/Gov/History/MC: 1) [short clue or rule] -> [CHOICE / short answer]\n" +
-  "  • When 1–2 questions are visible, show concise step-by-step work or passage evidence and a 1-line check ('Check: ...').\n" +
-  "- Second, after all work is finished, leave a blank line and add a clean bottom summary section with ONLY the final answers:\n" +
+  "Solve every numbered question visible on the page or screen (Math, English, Reading, Science, History, Government, Multiple Choice).\n" +
+  "1. ORIENTATION & EXPONENTS: If rotated 90 degrees, read upright. Read every digit, negative sign, fraction, and superscript exponent carefully (distinguish 2 vs 3 vs 4 using algebraic/calculus structure; never default an exponent to 2 without checking).\n" +
+  "2. VERIFY: Double-check every copied number/exponent and verify your math or passage rule before writing the answer.\n" +
+  "3. ALL QUESTIONS: Solve EVERY numbered question in exact numerical order (up to 10+ questions)—never skip any.\n" +
+  "4. FORMAT (CONCISE WORK FIRST, FINAL ANSWERS AT BOTTOM):\n" +
+  "- For 3+ questions, keep each work line ultra-short (1 line per question):\n" +
+  "  1) [problem] -> [key step] = [answer]\n" +
+  "- For 1–2 questions, show brief steps + 'Check: [verification]'.\n" +
+  "- At the very bottom, leave a blank line and list ONLY the final answers:\n" +
   "FINAL ANSWERS:\n" +
-  "1) [FINAL ANSWER or LETTER + CHOICE]\n" +
-  "2) [FINAL ANSWER or LETTER + CHOICE]\n" +
-  "(or for 1 question: FINAL ANSWER: [FINAL ANSWER])\n" +
-  "Use plain text and standard symbols only (no LaTeX backslashes, no markdown bold, no tables).";
+  "1) [ANSWER]\n" +
+  "2) [ANSWER]\n" +
+  "Plain text only (no LaTeX backslashes, no markdown bold, no tables).";
 
 type AnthropicResponse = {
   content?: { type: string; text?: string }[];
@@ -65,6 +61,7 @@ export async function POST(request: Request) {
   try {
     const res = await fetch(API_URL, {
       method: "POST",
+      signal: AbortSignal.timeout(9000),
       headers: {
         "Content-Type": "application/json",
         "x-api-key": apiKey,
@@ -72,7 +69,7 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: 1500,
+        max_tokens: 1000,
         messages: [
           {
             role: "user",
@@ -116,6 +113,6 @@ export async function POST(request: Request) {
     return Response.json({ solution });
   } catch (err) {
     const timedOut = err instanceof Error && err.name === "TimeoutError";
-    return fail(timedOut ? "Claude took too long. Try again." : "Could not reach Claude.", 502);
+    return fail(timedOut ? "Took over 9s. Tap 2x zoom and retry." : "Could not reach Claude.", 502);
   }
 }
