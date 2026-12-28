@@ -11,9 +11,9 @@ type View =
   | { name: "error"; title: string; message: string; retry: "camera" | "shutter" };
 
 
-const MAX_EDGE = 1200;
+const MAX_EDGE = 960;
 const TAP_GUARD_MS = 700;
-const SOLVE_TIMEOUT_MS = 45000;
+const SOLVE_TIMEOUT_MS = 55000;
 
 
 function cameraError(err: unknown): View {
@@ -64,8 +64,8 @@ export default function Home() {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: "environment",
-          width: { ideal: 4032 },
-          height: { ideal: 3024 },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
         },
         audio: false,
       });
@@ -101,7 +101,6 @@ export default function Home() {
     if (Date.now() - mountedAtRef.current < TAP_GUARD_MS) return;
 
 
-    // Allow tapping while THINKING... to cancel and reset immediately
     if (view.name === "solving") {
       abortRef.current?.abort();
       abortRef.current = null;
@@ -162,7 +161,7 @@ export default function Home() {
 
 
     ctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, outW, outH);
-    const image = canvas.toDataURL("image/jpeg", 0.80);
+    const image = canvas.toDataURL("image/jpeg", 0.72);
 
 
     const controller = new AbortController();
@@ -209,7 +208,7 @@ export default function Home() {
     } catch (err) {
       clearTimeout(timer);
       const isAbort = err instanceof Error && err.name === "AbortError";
-      const detail = isAbort ? "Request timed out (45s)" : err instanceof Error ? err.message : "Connection dropped";
+      const detail = isAbort ? "Request timed out (55s)" : err instanceof Error ? err.message : "Connection dropped";
       setView({
         name: "error",
         title: "Network error",
