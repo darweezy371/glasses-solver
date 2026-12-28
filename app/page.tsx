@@ -4,12 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 type View =
   | { name: "camera" }
-  | { name: "solving"; elapsed: number }
+  | { name: "solving"; elapsed: number; preview: string }
   | { name: "result"; text: string }
   | { name: "error"; title: string; message: string; retry: "camera" | "shutter" };
 
 const MAX_EDGE = 1568;
-const TAP_GUARD_MS = 700;
+const TAP_GUARD_MS = 500;
 const SOLVE_TIMEOUT_MS = 58000;
 
 function cameraError(err: unknown): View {
@@ -36,69 +36,36 @@ function accessHeaders(): Record<string, string> {
   return code ? { "x-access-code": code } : {};
 }
 
-function sharpnessScore(ctx: CanvasRenderingContext2D, w: number, h: number): number {
-  const sampleW = Math.min(w, 320);
-  const sampleH = Math.min(h, 320);
-  const sx = Math.floor((w - sampleW) / 2);
-  const sy = Math.floor((h - sampleH) / 2);
-  const data = ctx.getImageData(sx, sy, sampleW, sampleH).data;
-  let sum = 0;
-  for (let y = 1; y < sampleH - 1; y += 2) {
-    for (let x = 1; x < sampleW - 1; x += 2) {
-      const i = (y * sampleW + x) * 4;
-      const center = data[i];
-      const right = data[i + 4];
-      const down = data[i + sampleW * 4];
-      sum += Math.abs(center - right) + Math.abs(center - down);
-    }
-  }
-  return sum;
-}
-
-async function captureSharpestFrame(
-  video: HTMLVideoElement,
+function processToHighContrastJpeg(
+  source: CanvasImageSource,
+  srcW: number,
+  srcH: number,
   zoom: 1 | 2
-): Promise<string | null> {
-  const vw = video.videoWidth;
-  const vh = video.videoHeight;
+): string | null {
   const cropFactor = zoom === 2 ? 0.5 : 1.0;
-  const cropW = Math.round(vw * cropFactor);
-  const cropH = Math.round(vh * cropFactor);
-  const sx = Math.round((vw - cropW) / 2);
-  const sy = Math.round((vh - cropH) / 2);
+  const cropW = Math.round(srcW * cropFactor);
+  const cropH = Math.round(srcH * cropFactor);
+  const sx = Math.round((srcW - cropW) / 2);
+  const sy = Math.round((srcH - cropH) / 2);
 
   const scale = Math.min(1, MAX_EDGE / Math.max(cropW, cropH));
   const outW = Math.round(cropW * scale);
   const outH = Math.round(cropH * scale);
 
-  let bestDataUrl: string | null = null;
-  let bestScore = -1;
+  const canvas = document.createElement("canvas");
+  canvas.width = outW;
+  canvas.height = outH;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
 
-  for (let attempt = 0; attempt < 3; attempt++) {
-    if (attempt > 0) {
-      await new Promise((r) => setTimeout(r, 75));
-    }
-    const canvas = document.createElement("canvas");
-    canvas.width = outW;
-    canvas.height = outH;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) continue;
-
-    ctx.filter = "grayscale(1) contrast(1.28)";
-    ctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, outW, outH);
-
-    const score = sharpnessScore(ctx, outW, outH);
-    if (score > bestScore) {
-      bestScore = score;
-      bestDataUrl = canvas.toDataURL("image/jpeg", 0.88);
-    }
-  }
-
-  return bestDataUrl;
+  ctx.filter = "grayscale(1) contrast(1.28)";
+  ctx.drawImage(source, sx, sy, cropW, cropH, 0, 0, outW, outH);
+  return canvas.toDataURL("image/jpeg", 0.9);
 }
 
 export default function Home() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const mountedAtRef = useRef<number>(0);
@@ -160,58 +127,18 @@ export default function Home() {
     if (view.name !== "solving") return;
     const interval = setInterval(() => {
       setView((prev) =>
-        prev.name === "solving" ? { name: "solving", elapsed: prev.elapsed + 1 } : prev
+        prev.name === "solving" ? { ...prev, elapsed: prev.elapsed + 1 } : prev
       );
     }, 1000);
     return () => clearInterval(interval);
   }, [view.name]);
 
-  const snapAndSolve = useCallback(async () => {
-    if (Date.now() - mountedAtRef.current < TAP_GUARD_MS) return;
-
-    if (view.name === "solving") {
-      abortRef.current?.abort();
-      abortRef.current = null;
-      setView({ name: "camera" });
-      return;
-    }
-
-    if (view.name === "error") {
-      if (view.retry === "camera") {
-        await startCamera();
-      } else {
-        setView({ name: "camera" });
-      }
-      return;
-    }
-
-    if (view.name === "result") {
-      setView({ name: "camera" });
-      return;
-    }
-
-    const video = videoRef.current;
-    if (!video || !video.videoWidth) {
-      setView({
-        name: "error",
-        title: "Camera starting",
-        message: "Wait one second and tap again.",
-        retry: "shutter",
-      });
-      return;
-    }
-
-    setView({ name: "solving", elapsed: 0 });
-
-    const image = await captureSharpestFrame(video, zoom);
-    if (!image) {
-      setView({ name: "camera" });
-      return;
-    }
-
+  const sendImageToClaude = useCallback(async (image: string) => {
     const controller = new AbortController();
     abortRef.current = controller;
     const timer = setTimeout(() => controller.abort(), SOLVE_TIMEOUT_MS);
+
+    setView({ name: "solving", elapsed: 0, preview: image });
 
     try {
       const res = await fetch("/api/solve", {
@@ -245,7 +172,11 @@ export default function Home() {
     } catch (err) {
       clearTimeout(timer);
       const isAbort = err instanceof Error && err.name === "AbortError";
-      const detail = isAbort ? "Request timed out (58s)" : err instanceof Error ? err.message : "Connection dropped";
+      const detail = isAbort
+        ? "Request timed out (58s)"
+        : err instanceof Error
+        ? err.message
+        : "Connection dropped";
       setView({
         name: "error",
         title: "Network error",
@@ -255,7 +186,71 @@ export default function Home() {
     } finally {
       abortRef.current = null;
     }
-  }, [view, zoom, startCamera]);
+  }, []);
+
+  const handleFilePicked = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      e.target.value = "";
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const processed = processToHighContrastJpeg(img, img.width, img.height, 1);
+          if (processed) {
+            void sendImageToClaude(processed);
+          }
+        };
+        img.src = reader.result as string;
+      };
+      reader.readAsDataURL(file);
+    },
+    [sendImageToClaude]
+  );
+
+  const snapAndSolve = useCallback(async () => {
+    if (Date.now() - mountedAtRef.current < TAP_GUARD_MS) return;
+
+    if (view.name === "solving") {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      setView({ name: "camera" });
+      return;
+    }
+
+    if (view.name === "error") {
+      if (view.retry === "camera") {
+        await startCamera();
+      } else {
+        setView({ name: "camera" });
+      }
+      return;
+    }
+
+    if (view.name === "result") {
+      setView({ name: "camera" });
+      return;
+    }
+
+    const video = videoRef.current;
+    if (!video || !video.videoWidth) {
+      fileInputRef.current?.click();
+      return;
+    }
+
+    // Instant single-frame freeze — look away immediately after tapping
+    const image = processToHighContrastJpeg(
+      video,
+      video.videoWidth,
+      video.videoHeight,
+      zoom
+    );
+    if (!image) return;
+
+    await sendImageToClaude(image);
+  }, [view, zoom, startCamera, sendImageToClaude]);
 
   return (
     <main
@@ -275,11 +270,21 @@ export default function Home() {
         cursor: "pointer",
       }}
     >
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={handleFilePicked}
+        style={{ display: "none" }}
+      />
+
       <div
         style={{
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
+          gap: "10px",
           zIndex: 10,
         }}
       >
@@ -287,30 +292,51 @@ export default function Home() {
           {!configured
             ? "MISSING API KEY"
             : view.name === "solving"
-            ? `VERIFYING... (${view.elapsed}s)`
+            ? `PHOTO LOCKED • SOLVING (${view.elapsed}s)`
             : view.name === "result"
-            ? "TAP TOP TO SNAP NEXT"
-            : "AIM & TAP TO SOLVE"}
+            ? "TAP TOP FOR NEXT PHOTO"
+            : "TAP ANYWHERE TO SNAP"}
         </span>
 
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            setZoom((z) => (z === 2 ? 1 : 2));
-          }}
-          style={{
-            background: "#18181b",
-            color: "#fff",
-            border: "2px solid #4ade80",
-            borderRadius: "12px",
-            padding: "8px 16px",
-            fontSize: "20px",
-            fontWeight: 700,
-          }}
-        >
-          {zoom}x ZOOM
-        </button>
+        <div style={{ display: "flex", gap: "8px" }}>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              fileInputRef.current?.click();
+            }}
+            style={{
+              background: "#18181b",
+              color: "#4ade80",
+              border: "2px solid #4ade80",
+              borderRadius: "12px",
+              padding: "8px 14px",
+              fontSize: "18px",
+              fontWeight: 700,
+            }}
+          >
+            HD CAM
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setZoom((z) => (z === 2 ? 1 : 2));
+            }}
+            style={{
+              background: "#18181b",
+              color: "#fff",
+              border: "2px solid #4ade80",
+              borderRadius: "12px",
+              padding: "8px 14px",
+              fontSize: "18px",
+              fontWeight: 700,
+            }}
+          >
+            {zoom}x
+          </button>
+        </div>
       </div>
 
       {view.name === "camera" && (
@@ -354,18 +380,46 @@ export default function Home() {
       {view.name === "solving" && (
         <div
           style={{
+            position: "relative",
             flex: 1,
+            margin: "12px 0",
+            borderRadius: "16px",
+            overflow: "hidden",
+            border: "2px solid #4ade80",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            fontSize: "26px",
-            color: "#4ade80",
-            textAlign: "center",
           }}
         >
-          Reading &amp; double-checking... ({view.elapsed}s)
-          <br />
-          (Tap anywhere to cancel)
+          <img
+            src={view.preview}
+            alt="Captured question"
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              objectFit: "contain",
+              opacity: 0.35,
+            }}
+          />
+          <div
+            style={{
+              position: "relative",
+              zIndex: 2,
+              fontSize: "24px",
+              fontWeight: 700,
+              color: "#4ade80",
+              textAlign: "center",
+              padding: "16px",
+              background: "rgba(0,0,0,0.65)",
+              borderRadius: "12px",
+            }}
+          >
+            Photo locked — you can look away!
+            <br />
+            Solving... ({view.elapsed}s)
+          </div>
         </div>
       )}
 
@@ -414,7 +468,7 @@ export default function Home() {
       >
         {view.name === "result"
           ? "Swipe to read • Tap top bar for next photo"
-          : "Hold steady (~1.5–2 ft) & tap to solve"}
+          : "Tap anywhere to snap instantly (or tap HD CAM)"}
       </div>
     </main>
   );
