@@ -10,7 +10,7 @@ type View =
 
 const TAP_GUARD_MS = 500;
 const SOLVE_TIMEOUT_MS = 55000;
-const MAX_PAYLOAD_CHARS = 32000; // ~24 KB hard ceiling for Meta Display Bluetooth bridge
+const MAX_PAYLOAD_CHARS = 12000;
 
 function cameraError(err: unknown): View {
   const name = err instanceof Error ? err.name : "";
@@ -36,7 +36,7 @@ function accessHeaders(): Record<string, string> {
   return code ? { "x-access-code": code } : {};
 }
 
-function encodeBluetoothSafeJpeg(
+function encodeTinyWebpOrJpeg(
   source: CanvasImageSource,
   srcW: number,
   srcH: number,
@@ -49,10 +49,10 @@ function encodeBluetoothSafeJpeg(
   const sy = Math.round((srcH - cropH) / 2);
 
   const steps: [number, number][] = [
-    [640, 0.52],
-    [560, 0.45],
-    [480, 0.40],
-    [420, 0.35],
+    [512, 0.50],
+    [448, 0.42],
+    [384, 0.35],
+    [320, 0.30],
   ];
 
   let lastDataUrl: string | null = null;
@@ -67,9 +67,14 @@ function encodeBluetoothSafeJpeg(
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
 
-    ctx.filter = "grayscale(1) contrast(1.22)";
+    ctx.filter = "grayscale(1) contrast(1.25)";
     ctx.drawImage(source, sx, sy, cropW, cropH, 0, 0, outW, outH);
-    lastDataUrl = canvas.toDataURL("image/jpeg", quality);
+
+    const webp = canvas.toDataURL("image/webp", quality);
+    lastDataUrl = webp.startsWith("data:image/webp")
+      ? webp
+      : canvas.toDataURL("image/jpeg", quality);
+
     if (lastDataUrl.length <= MAX_PAYLOAD_CHARS) {
       return lastDataUrl;
     }
@@ -80,7 +85,7 @@ function encodeBluetoothSafeJpeg(
 export default function Home() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
+  const reqIdRef = useRef<number>(0);
   const lastImageRef = useRef<string | null>(null);
   const mountedAtRef = useRef<number>(0);
 
@@ -132,7 +137,7 @@ export default function Home() {
 
     startCamera();
     return () => {
-      abortRef.current?.abort();
+      reqIdRef.current += 1;
       streamRef.current?.getTracks().forEach((t) => t.stop());
     };
   }, [startCamera]);
@@ -149,30 +154,35 @@ export default function Home() {
 
   const sendImageToClaude = useCallback(async (image: string) => {
     lastImageRef.current = image;
-    const controller = new AbortController();
-    abortRef.current = controller;
-    const timer = setTimeout(() => controller.abort(), SOLVE_TIMEOUT_MS);
-    const sizeKb = Math.round((image.length * 3) / 4 / 1024);
+    const currentReq = ++reqIdRef.current;
+    const startedAt = Date.now();
+    const sizeKb = Math.max(1, Math.round((image.length * 3) / 4 / 1024));
 
     setView({ name: "solving", elapsed: 0, preview: image, sizeKb });
 
     try {
-      const res = await fetch("/api/solve", {
+      const fetchPromise = fetch("/api/solve", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           ...accessHeaders(),
         },
         body: JSON.stringify({ image }),
-        signal: controller.signal,
       });
 
-      clearTimeout(timer);
+      const timeoutPromise = new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("Timed out after 55s")), SOLVE_TIMEOUT_MS)
+      );
+
+      const res = await Promise.race([fetchPromise, timeoutPromise]);
+      if (reqIdRef.current !== currentReq) return;
 
       const data = (await res.json().catch(() => ({}))) as {
         solution?: string;
         error?: string;
       };
+
+      if (reqIdRef.current !== currentReq) return;
 
       if (!res.ok) {
         setView({
@@ -186,21 +196,15 @@ export default function Home() {
 
       setView({ name: "result", text: data.solution || "No answer returned." });
     } catch (err) {
-      clearTimeout(timer);
-      const isAbort = err instanceof Error && err.name === "AbortError";
-      const detail = isAbort
-        ? "Request timed out (55s)"
-        : err instanceof Error
-        ? err.message
-        : "Connection dropped";
+      if (reqIdRef.current !== currentReq) return;
+      const secs = Math.round((Date.now() - startedAt) / 1000);
+      const msg = err instanceof Error ? err.message : "Connection dropped";
       setView({
         name: "error",
         title: "Network error",
-        message: detail + ". Tap to retry the same locked photo.",
+        message: `${msg} at ${secs}s (${sizeKb}KB). Tap to retry.`,
         retry: "lastImage",
       });
-    } finally {
-      abortRef.current = null;
     }
   }, []);
 
@@ -208,8 +212,7 @@ export default function Home() {
     if (Date.now() - mountedAtRef.current < TAP_GUARD_MS) return;
 
     if (view.name === "solving") {
-      abortRef.current?.abort();
-      abortRef.current = null;
+      reqIdRef.current += 1;
       setView({ name: "camera" });
       return;
     }
@@ -241,7 +244,7 @@ export default function Home() {
       return;
     }
 
-    const image = encodeBluetoothSafeJpeg(
+    const image = encodeTinyWebpOrJpeg(
       video,
       video.videoWidth,
       video.videoHeight,
@@ -438,7 +441,7 @@ export default function Home() {
       >
         {view.name === "result"
           ? "Swipe to read • Tap top bar for next photo"
-          : "Tap anywhere to snap (auto-compressed ≤24KB)"}
+          : "Tap anywhere to snap (auto-compressed ≤9KB)"}
       </div>
     </main>
   );
