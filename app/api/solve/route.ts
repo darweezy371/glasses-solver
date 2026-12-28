@@ -8,18 +8,18 @@ const MAX_IMAGE_CHARS = 4_000_000;
 
 const PROMPT =
   "Solve every numbered question visible on the page or screen (Math, English, Reading, Science, History, Government, Multiple Choice).\n" +
-  "1. ORIENTATION & EXPONENTS: If rotated 90 degrees, read upright. Read every digit, negative sign, fraction, and superscript exponent carefully (distinguish 2 vs 3 vs 4 using algebraic/calculus structure; never default an exponent to 2 without checking).\n" +
-  "2. VERIFY: Double-check every copied number/exponent and verify your math or passage rule before writing the answer.\n" +
-  "3. ALL QUESTIONS: Solve EVERY numbered question in exact numerical order (up to 10+ questions)—never skip any.\n" +
-  "4. FORMAT (CONCISE WORK FIRST, FINAL ANSWERS AT BOTTOM):\n" +
-  "- For 3+ questions, keep each work line ultra-short (1 line per question):\n" +
-  "  1) [problem] -> [key step] = [answer]\n" +
-  "- For 1–2 questions, show brief steps + 'Check: [verification]'.\n" +
-  "- At the very bottom, leave a blank line and list ONLY the final answers:\n" +
+  "1. ORIENTATION & EXPONENTS: If rotated 90 degrees, read upright. Inspect every digit, negative sign, fraction, and superscript exponent carefully (distinguish 2 vs 3 vs 4 using algebraic and calculus structure; never guess an exponent without verifying).\n" +
+  "2. DOUBLE-CHECK YOUR WORK: Before writing your final response, verify every copied number/exponent, re-evaluate your steps, and confirm the final answer matches the question.\n" +
+  "3. ALL QUESTIONS: Solve EVERY numbered question in exact numerical order (up to 10+ questions) without skipping any.\n" +
+  "4. REQUIRED LAYOUT (WORK ON TOP, FINAL ANSWERS AT BOTTOM):\n" +
+  "WORK:\n" +
+  "1) [problem] -> [key step] = [answer]\n" +
+  "2) [problem] -> [key step] = [answer]\n" +
+  "\n" +
   "FINAL ANSWERS:\n" +
   "1) [ANSWER]\n" +
   "2) [ANSWER]\n" +
-  "Plain text only (no LaTeX backslashes, no markdown bold, no tables).";
+  "Use plain text only (no LaTeX backslashes, no markdown bold **, no tables).";
 
 type AnthropicResponse = {
   content?: { type: string; text?: string }[];
@@ -50,7 +50,11 @@ async function solveBase64Image(raw: string, apiKey: string): Promise<Response> 
       },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: 1500,
+        max_tokens: 4500,
+        thinking: {
+          type: "enabled",
+          budget_tokens: 2500,
+        },
         messages: [
           {
             role: "user",
