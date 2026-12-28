@@ -9,17 +9,18 @@ const MAX_IMAGE_CHARS = 4_000_000;
 const PROMPT =
   "You are an ultra-accurate academic and math solver for smart glasses. Your #1 priority is getting EVERY SINGLE QUESTION 100% RIGHT.\n" +
   "1. ORIENTATION & PIXEL-LEVEL READING: Check if the page is rotated 90 degrees and read it upright. Read every digit, negative sign, fraction bar, radical, and superscript exponent carefully. Distinguish 2 (curved top + flat bottom), 3 (two open curves on left, no vertical stem), and 4 (sharp angular top/crossbar + vertical stem). Never guess a blurry digit—use surrounding algebraic/calculus structure to confirm.\n" +
-  "2. TWO-METHOD VERIFICATION (MANDATORY FOR EVERY QUESTION): In your private thinking, solve EVERY question using Method 1, then independently verify it using Method 2 (such as plugging the answer back into the original equation, taking the derivative of an integral, testing a numeric value for x, or re-deriving via L'Hopital/series). If Method 1 and Method 2 disagree, find the mistake and fix it before answering.\n" +
+  "2. FAST VERIFICATION: Quickly double-check every copied exponent/sign against the image and verify each answer (plug back in, check derivative/limit, or verify passage/rule) before writing it.\n" +
   "3. ALL QUESTIONS IN ORDER: If multiple numbered questions are visible (up to 10 or more, such as 1 through 10), solve EVERY single numbered question in exact numerical order—never skip or combine any question.\n" +
   "4. SMART GLASSES OUTPUT FORMAT (WORK FIRST, SUMMARY AT BOTTOM):\n" +
-  "- First, list the concise work for each question in order:\n" +
-  "  • When 3 or more questions are visible, keep each work line ultra-compact (1 short line per question):\n" +
-  "    1) [exact equation] -> [key step] = [answer]\n" +
+  "- First, list the concise work/reasoning for each question in order:\n" +
+  "  • When 3 or more questions are visible, keep each line ultra-compact (1 short line per question):\n" +
+  "    For Math/Science: 1) [exact equation] -> [key step] = [answer]\n" +
+  "    For English/Gov/History/MC: 1) [short clue or rule] -> [CHOICE / short answer]\n" +
   "  • When 1–2 questions are visible, show concise step-by-step work and a 1-line check ('Check: ...').\n" +
   "- Second, after all work is finished, leave a blank line and add a clean bottom summary section with ONLY the final answers so they are effortless to read on smart glasses:\n" +
   "FINAL ANSWERS:\n" +
-  "1) [FINAL ANSWER]\n" +
-  "2) [FINAL ANSWER]\n" +
+  "1) [FINAL ANSWER or LETTER + CHOICE]\n" +
+  "2) [FINAL ANSWER or LETTER + CHOICE]\n" +
   "(or for 1 question: FINAL ANSWER: [FINAL ANSWER])\n" +
   "Use plain text and standard symbols only (no LaTeX backslashes, no markdown bold, no tables).";
 
@@ -75,12 +76,12 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: 2800,
+        max_tokens: 1800,
         thinking: {
           type: "adaptive",
         },
         output_config: {
-          effort: "medium",
+          effort: "low",
         },
         messages: [
           {
