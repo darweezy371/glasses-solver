@@ -104,7 +104,16 @@ async function solveBase64Image(raw: string, apiKey: string): Promise<Response> 
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const d = searchParams.get("d");
+
+  // Reassemble base64 from x-c0..x-c15 headers if present, else fall back to ?d=
+  let headerPayload = "";
+  for (let i = 0; i < 16; i++) {
+    const part = request.headers.get(`x-c${i}`);
+    if (!part) break;
+    headerPayload += part;
+  }
+
+  const d = headerPayload || searchParams.get("d");
 
   if (!d) {
     return Response.json({ configured: Boolean(process.env.ANTHROPIC_API_KEY) });
