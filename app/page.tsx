@@ -5,8 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 type View =
   | { name: "camera" }
   | { name: "solving"; elapsed: number; preview: string; sizeKb: number }
-  | { name: "result"; text: string }
-  | { name: "error"; title: string; message: string; retry: "camera" | "shutter" };
+  | { name: "result"; text: string; streaming: boolean }
+  | { name: "error"; title: string; message: string; retry: "camera" | "lastImage" };
 
 const MAX_EDGE = 1024;
 const TAP_GUARD_MS = 500;
@@ -68,6 +68,7 @@ export default function Home() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const lastImageRef = useRef<string | null>(null);
   const mountedAtRef = useRef<number>(0);
 
   const [view, setView] = useState<View>({ name: "camera" });
@@ -134,6 +135,7 @@ export default function Home() {
   }, [view.name]);
 
   const sendImageToClaude = useCallback(async (image: string) => {
+    lastImageRef.current = image;
     const controller = new AbortController();
     abortRef.current = controller;
     const timer = setTimeout(() => controller.abort(), SOLVE_TIMEOUT_MS);
@@ -152,24 +154,42 @@ export default function Home() {
         signal: controller.signal,
       });
 
-      clearTimeout(timer);
-
-      const data = (await res.json().catch(() => ({}))) as {
-        solution?: string;
-        error?: string;
-      };
-
       if (!res.ok) {
+        clearTimeout(timer);
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
         setView({
           name: "error",
           title: "Solve failed",
-          message: data.error || "Error (" + res.status + "). Tap to try again.",
-          retry: "shutter",
+          message: data.error || "Error (" + res.status + "). Tap to retry same photo.",
+          retry: "lastImage",
         });
         return;
       }
 
-      setView({ name: "result", text: data.solution || "No answer returned." });
+      if (!res.body) {
+        clearTimeout(timer);
+        const text = await res.text();
+        setView({ name: "result", text: text || "No answer returned.", streaming: false });
+        return;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let accumulated = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        accumulated += decoder.decode(value, { stream: true });
+        setView({ name: "result", text: accumulated, streaming: true });
+      }
+
+      clearTimeout(timer);
+      setView({
+        name: "result",
+        text: accumulated.trim() || "No answer returned.",
+        streaming: false,
+      });
     } catch (err) {
       clearTimeout(timer);
       const isAbort = err instanceof Error && err.name === "AbortError";
@@ -181,8 +201,8 @@ export default function Home() {
       setView({
         name: "error",
         title: "Network error",
-        message: detail + ". Check iPhone Bluetooth/internet and tap to retry.",
-        retry: "shutter",
+        message: detail + ". Tap to retry the same locked photo.",
+        retry: "lastImage",
       });
     } finally {
       abortRef.current = null;
@@ -224,6 +244,8 @@ export default function Home() {
     if (view.name === "error") {
       if (view.retry === "camera") {
         await startCamera();
+      } else if (lastImageRef.current) {
+        await sendImageToClaude(lastImageRef.current);
       } else {
         setView({ name: "camera" });
       }
@@ -231,6 +253,10 @@ export default function Home() {
     }
 
     if (view.name === "result") {
+      if (view.streaming) {
+        abortRef.current?.abort();
+        abortRef.current = null;
+      }
       setView({ name: "camera" });
       return;
     }
@@ -292,9 +318,11 @@ export default function Home() {
           {!configured
             ? "MISSING API KEY"
             : view.name === "solving"
-            ? `SOLVING ${view.sizeKb}KB (${view.elapsed}s)`
+            ? `UPLOADING ${view.sizeKb}KB (${view.elapsed}s)`
             : view.name === "result"
-            ? "TAP TOP FOR NEXT PHOTO"
+            ? view.streaming
+              ? "WRITING ANSWERS..."
+              : "TAP TOP FOR NEXT PHOTO"
             : "TAP ANYWHERE TO SNAP"}
         </span>
 
@@ -418,7 +446,7 @@ export default function Home() {
           >
             Photo locked ({view.sizeKb}KB) — look away!
             <br />
-            Solving... ({view.elapsed}s)
+            Connecting... ({view.elapsed}s)
           </div>
         </div>
       )}
