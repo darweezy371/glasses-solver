@@ -5,12 +5,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 type View =
   | { name: "camera" }
   | { name: "solving"; elapsed: number; preview: string; sizeKb: number }
-  | { name: "result"; text: string; streaming: boolean }
+  | { name: "result"; text: string }
   | { name: "error"; title: string; message: string; retry: "camera" | "lastImage" };
 
-const MAX_EDGE = 1024;
+const MAX_EDGE = 960;
 const TAP_GUARD_MS = 500;
-const SOLVE_TIMEOUT_MS = 58000;
+const SOLVE_TIMEOUT_MS = 55000;
 
 function cameraError(err: unknown): View {
   const name = err instanceof Error ? err.name : "";
@@ -60,7 +60,7 @@ function processToHighContrastJpeg(
 
   ctx.filter = "grayscale(1) contrast(1.28)";
   ctx.drawImage(source, sx, sy, cropW, cropH, 0, 0, outW, outH);
-  return canvas.toDataURL("image/jpeg", 0.72);
+  return canvas.toDataURL("image/jpeg", 0.7);
 }
 
 export default function Home() {
@@ -154,9 +154,14 @@ export default function Home() {
         signal: controller.signal,
       });
 
+      clearTimeout(timer);
+
+      const data = (await res.json().catch(() => ({}))) as {
+        solution?: string;
+        error?: string;
+      };
+
       if (!res.ok) {
-        clearTimeout(timer);
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
         setView({
           name: "error",
           title: "Solve failed",
@@ -166,35 +171,12 @@ export default function Home() {
         return;
       }
 
-      if (!res.body) {
-        clearTimeout(timer);
-        const text = await res.text();
-        setView({ name: "result", text: text || "No answer returned.", streaming: false });
-        return;
-      }
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let accumulated = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        accumulated += decoder.decode(value, { stream: true });
-        setView({ name: "result", text: accumulated, streaming: true });
-      }
-
-      clearTimeout(timer);
-      setView({
-        name: "result",
-        text: accumulated.trim() || "No answer returned.",
-        streaming: false,
-      });
+      setView({ name: "result", text: data.solution || "No answer returned." });
     } catch (err) {
       clearTimeout(timer);
       const isAbort = err instanceof Error && err.name === "AbortError";
       const detail = isAbort
-        ? "Request timed out (58s)"
+        ? "Request timed out (55s)"
         : err instanceof Error
         ? err.message
         : "Connection dropped";
@@ -253,10 +235,6 @@ export default function Home() {
     }
 
     if (view.name === "result") {
-      if (view.streaming) {
-        abortRef.current?.abort();
-        abortRef.current = null;
-      }
       setView({ name: "camera" });
       return;
     }
@@ -318,11 +296,9 @@ export default function Home() {
           {!configured
             ? "MISSING API KEY"
             : view.name === "solving"
-            ? `UPLOADING ${view.sizeKb}KB (${view.elapsed}s)`
+            ? `SOLVING ${view.sizeKb}KB (${view.elapsed}s)`
             : view.name === "result"
-            ? view.streaming
-              ? "WRITING ANSWERS..."
-              : "TAP TOP FOR NEXT PHOTO"
+            ? "TAP TOP FOR NEXT PHOTO"
             : "TAP ANYWHERE TO SNAP"}
         </span>
 
@@ -446,7 +422,7 @@ export default function Home() {
           >
             Photo locked ({view.sizeKb}KB) — look away!
             <br />
-            Connecting... ({view.elapsed}s)
+            Solving... ({view.elapsed}s)
           </div>
         </div>
       )}
