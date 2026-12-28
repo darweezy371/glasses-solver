@@ -71,8 +71,10 @@ export async function POST(request: Request) {
         model: MODEL,
         max_tokens: 2800,
         thinking: {
-          type: "enabled",
-          budget_tokens: 1500,
+          type: "adaptive",
+        },
+        output_config: {
+          effort: "medium",
         },
         messages: [
           {
