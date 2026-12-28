@@ -8,8 +8,8 @@ type View =
   | { name: "result"; text: string }
   | { name: "error"; title: string; message: string; retry: "camera" | "lastImage" };
 
-const MAX_EDGE = 448;
 const TAP_GUARD_MS = 500;
+const MAX_URL_PARAM_CHARS = 7400; // Fits safely inside Netlify/Vercel GET URL limits
 
 function cameraError(err: unknown): View {
   const name = err instanceof Error ? err.name : "";
@@ -35,11 +35,60 @@ function accessHeaders(): Record<string, string> {
   return code ? { "x-access-code": code } : {};
 }
 
+function encodeSharpDocumentJpeg(
+  video: HTMLVideoElement,
+  zoom: 1 | 2
+): string | null {
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+
+  const cropFactor = zoom === 2 ? 0.5 : 1.0;
+  const cropW = Math.round(vw * cropFactor);
+  const cropH = Math.round(vh * cropFactor);
+  const sx = Math.round((vw - cropW) / 2);
+  const sy = Math.round((vh - cropH) / 2);
+
+  // High-contrast grayscale lets 768px-960px sharp text fit inside a single GET request
+  const presets: [number, number][] = [
+    [960, 0.55],
+    [832, 0.48],
+    [720, 0.42],
+    [640, 0.36],
+  ];
+
+  let fallback = "";
+  for (const [maxEdge, quality] of presets) {
+    const scale = Math.min(1, maxEdge / Math.max(cropW, cropH));
+    const outW = Math.round(cropW * scale);
+    const outH = Math.round(cropH * scale);
+
+    const canvas = document.createElement("canvas");
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.filter = "grayscale(1) contrast(1.35) brightness(1.04)";
+    ctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, outW, outH);
+
+    const dataUrl = canvas.toDataURL("image/jpeg", quality);
+    const base64Only = dataUrl.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, "");
+    fallback = base64Only;
+
+    if (encodeURIComponent(base64Only).length <= MAX_URL_PARAM_CHARS) {
+      return base64Only;
+    }
+  }
+  return fallback;
+}
+
 export default function Home() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const reqIdRef = useRef<number>(0);
-  const lastImageRef = useRef<string | null>(null);
+  const lastBase64Ref = useRef<string | null>(null);
   const mountedAtRef = useRef<number>(0);
 
   const [view, setView] = useState<View>({ name: "camera" });
@@ -55,11 +104,20 @@ export default function Home() {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: "environment",
-          width: { ideal: 640 },
-          height: { ideal: 480 },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
         },
         audio: false,
       });
+
+      const track = stream.getVideoTracks()[0];
+      if (track && "applyConstraints" in track) {
+        track
+          .applyConstraints({
+            advanced: [{ focusMode: "continuous" } as MediaTrackConstraintSet],
+          })
+          .catch(() => {});
+      }
 
       streamRef.current = stream;
       if (videoRef.current) {
@@ -96,14 +154,13 @@ export default function Home() {
     return () => clearInterval(interval);
   }, [view.name]);
 
-  const sendImageToClaude = useCallback(async (image: string) => {
-    lastImageRef.current = image;
+  const sendBase64ToClaude = useCallback(async (base64Only: string) => {
+    lastBase64Ref.current = base64Only;
     const currentReq = ++reqIdRef.current;
 
     setView({ name: "solving", elapsed: 0 });
 
     try {
-      const base64Only = image.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, "");
       const url = `/api/solve?d=${encodeURIComponent(base64Only)}`;
 
       const res = await fetch(url, {
@@ -158,8 +215,8 @@ export default function Home() {
     if (view.name === "error") {
       if (view.retry === "camera") {
         await startCamera();
-      } else if (lastImageRef.current) {
-        await sendImageToClaude(lastImageRef.current);
+      } else if (lastBase64Ref.current) {
+        await sendBase64ToClaude(lastBase64Ref.current);
       } else {
         await startCamera();
       }
@@ -183,35 +240,16 @@ export default function Home() {
     }
 
     video.pause();
-    await new Promise((r) => setTimeout(r, 60));
+    await new Promise((r) => setTimeout(r, 80));
 
-    const vw = video.videoWidth;
-    const vh = video.videoHeight;
-
-    const cropFactor = zoom === 2 ? 0.5 : 1.0;
-    const cropW = Math.round(vw * cropFactor);
-    const cropH = Math.round(vh * cropFactor);
-    const sx = Math.round((vw - cropW) / 2);
-    const sy = Math.round((vh - cropH) / 2);
-
-    const scale = Math.min(1, MAX_EDGE / Math.max(cropW, cropH));
-    const outW = Math.round(cropW * scale);
-    const outH = Math.round(cropH * scale);
-
-    const canvas = document.createElement("canvas");
-    canvas.width = outW;
-    canvas.height = outH;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    ctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, outW, outH);
-    const image = canvas.toDataURL("image/jpeg", 0.42);
+    const base64Only = encodeSharpDocumentJpeg(video, zoom);
+    if (!base64Only) return;
 
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
 
-    await sendImageToClaude(image);
-  }, [view, zoom, startCamera, sendImageToClaude]);
+    await sendBase64ToClaude(base64Only);
+  }, [view, zoom, startCamera, sendBase64ToClaude]);
 
   return (
     <main
@@ -244,7 +282,7 @@ export default function Home() {
           {!configured
             ? "MISSING API KEY"
             : view.name === "solving"
-            ? `SOLVING ON CLAUDE... (${view.elapsed}s)`
+            ? `THINKING & SOLVING... (${view.elapsed}s)`
             : view.name === "result"
             ? "TAP TOP FOR NEXT PHOTO"
             : "AIM & TAP TO SOLVE"}
@@ -323,7 +361,7 @@ export default function Home() {
         >
           Photo locked — look away!
           <br />
-          Solving on Claude... ({view.elapsed}s)
+          Thinking &amp; solving... ({view.elapsed}s)
         </div>
       )}
 
@@ -372,7 +410,7 @@ export default function Home() {
       >
         {view.name === "result"
           ? "Swipe to read • Tap top bar for next photo"
-          : "Tap anywhere to snap & solve (Direct GET)"}
+          : "Tap anywhere to snap & solve (HD Crisp)"}
       </div>
     </main>
   );
