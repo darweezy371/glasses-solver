@@ -2,7 +2,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const MODEL = "claude-sonnet-5-6";
+const MODEL = "claude-sonnet-4-6";
 const API_URL = "https://api." + "anthropic.com" + "/v1/messages";
 const MAX_IMAGE_CHARS = 4_000_000;
 
@@ -23,6 +23,12 @@ const PROMPT =
   "2) [FINAL ANSWER or LETTER + CHOICE]\n" +
   "(or for 1 question: FINAL ANSWER: [FINAL ANSWER])\n" +
   "Use plain text and standard symbols only (no LaTeX backslashes, no markdown bold, no tables).";
+
+type AnthropicResponse = {
+  content?: { type: string; text?: string }[];
+  stop_reason?: string;
+  error?: { message?: string };
+};
 
 const fail = (error: string, status: number) => Response.json({ error }, { status });
 
@@ -57,7 +63,7 @@ export async function POST(request: Request) {
   if (image.length > MAX_IMAGE_CHARS) return fail("Photo too large. Try again.", 413);
 
   try {
-    const upstream = await fetch(API_URL, {
+    const res = await fetch(API_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -67,7 +73,6 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         model: MODEL,
         max_tokens: 1500,
-        stream: true,
         messages: [
           {
             role: "user",
@@ -90,52 +95,25 @@ export async function POST(request: Request) {
       }),
     });
 
-    if (!upstream.ok || !upstream.body) {
-      const errData = (await upstream.json().catch(() => ({}))) as { error?: { message?: string } };
-      if (upstream.status === 401) return fail("API key was rejected. Check ANTHROPIC_API_KEY.", 502);
-      if (upstream.status === 429) return fail("Rate limit reached. Wait a moment and retry.", 429);
-      if (upstream.status === 529) return fail("Claude is busy. Try again.", 503);
-      return fail(errData.error?.message ?? "Claude API error (" + upstream.status + ").", 502);
+    const data = (await res.json().catch(() => ({}))) as AnthropicResponse;
+
+    if (!res.ok) {
+      if (res.status === 401) return fail("API key was rejected. Check ANTHROPIC_API_KEY.", 502);
+      if (res.status === 429) return fail("Rate limit reached. Wait a moment and retry.", 429);
+      if (res.status === 529) return fail("Claude is busy. Try again.", 503);
+      return fail(data.error?.message ?? "Claude API error (" + res.status + ").", 502);
     }
 
-    const encoder = new TextEncoder();
-    const decoder = new TextDecoder();
+    let solution = (data.content ?? [])
+      .filter((block) => block.type === "text")
+      .map((block) => block.text ?? "")
+      .join("")
+      .trim();
 
-    const stream = new ReadableStream({
-      async start(controller) {
-        const reader = upstream.body!.getReader();
-        let buffer = "";
-        try {
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split("\n");
-            buffer = lines.pop() ?? "";
-            for (const line of lines) {
-              if (!line.startsWith("data: ")) continue;
-              const payload = line.slice(6).trim();
-              if (!payload || payload === "[DONE]") continue;
-              try {
-                const evt = JSON.parse(payload);
-                if (evt.type === "content_block_delta" && evt.delta?.type === "text_delta" && evt.delta?.text) {
-                  controller.enqueue(encoder.encode(evt.delta.text));
-                }
-              } catch {}
-            }
-          }
-        } finally {
-          controller.close();
-        }
-      },
-    });
+    if (!solution) return fail("Claude returned no answer. Retake the photo.", 502);
+    if (data.stop_reason === "max_tokens") solution += "\n(answer cut off)";
 
-    return new Response(stream, {
-      headers: {
-        "Content-Type": "text/plain; charset=utf-8",
-        "Cache-Control": "no-cache, no-transform",
-      },
-    });
+    return Response.json({ solution });
   } catch (err) {
     const timedOut = err instanceof Error && err.name === "TimeoutError";
     return fail(timedOut ? "Claude took too long. Try again." : "Could not reach Claude.", 502);
