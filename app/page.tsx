@@ -4,11 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 type View =
   | { name: "camera" }
-  | { name: "solving"; elapsed: number; preview: string }
+  | { name: "solving"; elapsed: number; preview: string; sizeKb: number }
   | { name: "result"; text: string }
   | { name: "error"; title: string; message: string; retry: "camera" | "shutter" };
 
-const MAX_EDGE = 1568;
+const MAX_EDGE = 1024;
 const TAP_GUARD_MS = 500;
 const SOLVE_TIMEOUT_MS = 58000;
 
@@ -60,7 +60,7 @@ function processToHighContrastJpeg(
 
   ctx.filter = "grayscale(1) contrast(1.28)";
   ctx.drawImage(source, sx, sy, cropW, cropH, 0, 0, outW, outH);
-  return canvas.toDataURL("image/jpeg", 0.9);
+  return canvas.toDataURL("image/jpeg", 0.72);
 }
 
 export default function Home() {
@@ -137,8 +137,9 @@ export default function Home() {
     const controller = new AbortController();
     abortRef.current = controller;
     const timer = setTimeout(() => controller.abort(), SOLVE_TIMEOUT_MS);
+    const sizeKb = Math.round((image.length * 3) / 4 / 1024);
 
-    setView({ name: "solving", elapsed: 0, preview: image });
+    setView({ name: "solving", elapsed: 0, preview: image, sizeKb });
 
     try {
       const res = await fetch("/api/solve", {
@@ -240,7 +241,6 @@ export default function Home() {
       return;
     }
 
-    // Instant single-frame freeze — look away immediately after tapping
     const image = processToHighContrastJpeg(
       video,
       video.videoWidth,
@@ -292,7 +292,7 @@ export default function Home() {
           {!configured
             ? "MISSING API KEY"
             : view.name === "solving"
-            ? `PHOTO LOCKED • SOLVING (${view.elapsed}s)`
+            ? `SOLVING ${view.sizeKb}KB (${view.elapsed}s)`
             : view.name === "result"
             ? "TAP TOP FOR NEXT PHOTO"
             : "TAP ANYWHERE TO SNAP"}
@@ -416,7 +416,7 @@ export default function Home() {
               borderRadius: "12px",
             }}
           >
-            Photo locked — you can look away!
+            Photo locked ({view.sizeKb}KB) — look away!
             <br />
             Solving... ({view.elapsed}s)
           </div>
