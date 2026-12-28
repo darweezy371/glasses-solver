@@ -1,7 +1,8 @@
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
-const MODEL = "claude-haiku-4-5-20251001";
+const MODEL = "claude-sonnet-4-6";
 const API_URL = "https://api." + "anthropic.com" + "/v1/messages";
 const MAX_IMAGE_CHARS = 4_000_000;
 
@@ -51,8 +52,8 @@ export async function POST(request: Request) {
   }
 
   const raw = typeof body.image === "string" ? body.image : "";
-  const isPng = raw.startsWith("data:image/png");
-  const mediaType = isPng ? "image/png" : "image/jpeg";
+  const match = raw.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/);
+  const mediaType = match ? match[1] : "image/jpeg";
   const image = raw.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, "").trim();
 
   if (!image) return fail("No photo received.", 400);
@@ -61,7 +62,6 @@ export async function POST(request: Request) {
   try {
     const res = await fetch(API_URL, {
       method: "POST",
-      signal: AbortSignal.timeout(9000),
       headers: {
         "Content-Type": "application/json",
         "x-api-key": apiKey,
@@ -69,7 +69,7 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: 1000,
+        max_tokens: 1500,
         messages: [
           {
             role: "user",
@@ -113,6 +113,6 @@ export async function POST(request: Request) {
     return Response.json({ solution });
   } catch (err) {
     const timedOut = err instanceof Error && err.name === "TimeoutError";
-    return fail(timedOut ? "Took over 9s. Tap 2x zoom and retry." : "Could not reach Claude.", 502);
+    return fail(timedOut ? "Claude took too long. Try again." : "Could not reach Claude.", 502);
   }
 }
