@@ -8,9 +8,9 @@ type View =
   | { name: "result"; text: string }
   | { name: "error"; title: string; message: string; retry: "camera" | "lastImage" };
 
-const MAX_EDGE = 640;
 const TAP_GUARD_MS = 500;
 const SOLVE_TIMEOUT_MS = 55000;
+const MAX_PAYLOAD_CHARS = 32000; // ~24 KB hard ceiling for Meta Display Bluetooth bridge
 
 function cameraError(err: unknown): View {
   const name = err instanceof Error ? err.name : "";
@@ -36,7 +36,7 @@ function accessHeaders(): Record<string, string> {
   return code ? { "x-access-code": code } : {};
 }
 
-function processToHighContrastJpeg(
+function encodeBluetoothSafeJpeg(
   source: CanvasImageSource,
   srcW: number,
   srcH: number,
@@ -48,24 +48,37 @@ function processToHighContrastJpeg(
   const sx = Math.round((srcW - cropW) / 2);
   const sy = Math.round((srcH - cropH) / 2);
 
-  const scale = Math.min(1, MAX_EDGE / Math.max(cropW, cropH));
-  const outW = Math.round(cropW * scale);
-  const outH = Math.round(cropH * scale);
+  const steps: [number, number][] = [
+    [640, 0.52],
+    [560, 0.45],
+    [480, 0.40],
+    [420, 0.35],
+  ];
 
-  const canvas = document.createElement("canvas");
-  canvas.width = outW;
-  canvas.height = outH;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
+  let lastDataUrl: string | null = null;
+  for (const [maxEdge, quality] of steps) {
+    const scale = Math.min(1, maxEdge / Math.max(cropW, cropH));
+    const outW = Math.round(cropW * scale);
+    const outH = Math.round(cropH * scale);
 
-  ctx.filter = "grayscale(1) contrast(1.28)";
-  ctx.drawImage(source, sx, sy, cropW, cropH, 0, 0, outW, outH);
-  return canvas.toDataURL("image/jpeg", 0.55);
+    const canvas = document.createElement("canvas");
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+
+    ctx.filter = "grayscale(1) contrast(1.22)";
+    ctx.drawImage(source, sx, sy, cropW, cropH, 0, 0, outW, outH);
+    lastDataUrl = canvas.toDataURL("image/jpeg", quality);
+    if (lastDataUrl.length <= MAX_PAYLOAD_CHARS) {
+      return lastDataUrl;
+    }
+  }
+  return lastDataUrl;
 }
 
 export default function Home() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const lastImageRef = useRef<string | null>(null);
@@ -176,7 +189,7 @@ export default function Home() {
       clearTimeout(timer);
       const isAbort = err instanceof Error && err.name === "AbortError";
       const detail = isAbort
-        ? "Request timed out (20s)"
+        ? "Request timed out (55s)"
         : err instanceof Error
         ? err.message
         : "Connection dropped";
@@ -190,28 +203,6 @@ export default function Home() {
       abortRef.current = null;
     }
   }, []);
-
-  const handleFilePicked = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      e.target.value = "";
-      if (!file) return;
-
-      const reader = new FileReader();
-      reader.onload = () => {
-        const img = new Image();
-        img.onload = () => {
-          const processed = processToHighContrastJpeg(img, img.width, img.height, 1);
-          if (processed) {
-            void sendImageToClaude(processed);
-          }
-        };
-        img.src = reader.result as string;
-      };
-      reader.readAsDataURL(file);
-    },
-    [sendImageToClaude]
-  );
 
   const snapAndSolve = useCallback(async () => {
     if (Date.now() - mountedAtRef.current < TAP_GUARD_MS) return;
@@ -241,11 +232,16 @@ export default function Home() {
 
     const video = videoRef.current;
     if (!video || !video.videoWidth) {
-      fileInputRef.current?.click();
+      setView({
+        name: "error",
+        title: "Camera starting",
+        message: "Wait one second and tap again.",
+        retry: "camera",
+      });
       return;
     }
 
-    const image = processToHighContrastJpeg(
+    const image = encodeBluetoothSafeJpeg(
       video,
       video.videoWidth,
       video.videoHeight,
@@ -274,15 +270,6 @@ export default function Home() {
         cursor: "pointer",
       }}
     >
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        onChange={handleFilePicked}
-        style={{ display: "none" }}
-      />
-
       <div
         style={{
           display: "flex",
@@ -302,45 +289,24 @@ export default function Home() {
             : "TAP ANYWHERE TO SNAP"}
         </span>
 
-        <div style={{ display: "flex", gap: "8px" }}>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              fileInputRef.current?.click();
-            }}
-            style={{
-              background: "#18181b",
-              color: "#4ade80",
-              border: "2px solid #4ade80",
-              borderRadius: "12px",
-              padding: "8px 14px",
-              fontSize: "18px",
-              fontWeight: 700,
-            }}
-          >
-            HD CAM
-          </button>
-
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setZoom((z) => (z === 2 ? 1 : 2));
-            }}
-            style={{
-              background: "#18181b",
-              color: "#fff",
-              border: "2px solid #4ade80",
-              borderRadius: "12px",
-              padding: "8px 14px",
-              fontSize: "18px",
-              fontWeight: 700,
-            }}
-          >
-            {zoom}x
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setZoom((z) => (z === 2 ? 1 : 2));
+          }}
+          style={{
+            background: "#18181b",
+            color: "#fff",
+            border: "2px solid #4ade80",
+            borderRadius: "12px",
+            padding: "8px 16px",
+            fontSize: "20px",
+            fontWeight: 700,
+          }}
+        >
+          {zoom}x ZOOM
+        </button>
       </div>
 
       {view.name === "camera" && (
@@ -472,7 +438,7 @@ export default function Home() {
       >
         {view.name === "result"
           ? "Swipe to read • Tap top bar for next photo"
-          : "Tap anywhere to snap instantly (or tap HD CAM)"}
+          : "Tap anywhere to snap (auto-compressed ≤24KB)"}
       </div>
     </main>
   );
