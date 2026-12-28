@@ -4,13 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 type View =
   | { name: "camera" }
-  | { name: "solving"; elapsed: number; sizeKb: number }
+  | { name: "solving"; elapsed: number }
   | { name: "result"; text: string }
   | { name: "error"; title: string; message: string; retry: "camera" | "lastImage" };
 
+const MAX_EDGE = 480;
 const TAP_GUARD_MS = 500;
 const SOLVE_TIMEOUT_MS = 55000;
-const MAX_PAYLOAD_CHARS = 12000;
 
 function cameraError(err: unknown): View {
   const name = err instanceof Error ? err.name : "";
@@ -34,47 +34,6 @@ function cameraError(err: unknown): View {
 function accessHeaders(): Record<string, string> {
   const code = new URLSearchParams(window.location.search).get("code");
   return code ? { "x-access-code": code } : {};
-}
-
-function encodeTinyJpeg(
-  source: CanvasImageSource,
-  srcW: number,
-  srcH: number,
-  zoom: 1 | 2
-): string | null {
-  const cropFactor = zoom === 2 ? 0.5 : 1.0;
-  const cropW = Math.round(srcW * cropFactor);
-  const cropH = Math.round(srcH * cropFactor);
-  const sx = Math.round((srcW - cropW) / 2);
-  const sy = Math.round((srcH - cropH) / 2);
-
-  const steps: [number, number][] = [
-    [480, 0.45],
-    [416, 0.38],
-    [352, 0.32],
-    [300, 0.28],
-  ];
-
-  let lastDataUrl: string | null = null;
-  for (const [maxEdge, quality] of steps) {
-    const scale = Math.min(1, maxEdge / Math.max(cropW, cropH));
-    const outW = Math.round(cropW * scale);
-    const outH = Math.round(cropH * scale);
-
-    const canvas = document.createElement("canvas");
-    canvas.width = outW;
-    canvas.height = outH;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return null;
-
-    ctx.drawImage(source, sx, sy, cropW, cropH, 0, 0, outW, outH);
-    lastDataUrl = canvas.toDataURL("image/jpeg", quality);
-
-    if (lastDataUrl.length <= MAX_PAYLOAD_CHARS) {
-      return lastDataUrl;
-    }
-  }
-  return lastDataUrl;
 }
 
 export default function Home() {
@@ -142,9 +101,8 @@ export default function Home() {
     lastImageRef.current = image;
     const currentReq = ++reqIdRef.current;
     const startedAt = Date.now();
-    const sizeKb = Math.max(1, Math.round((image.length * 3) / 4 / 1024));
 
-    setView({ name: "solving", elapsed: 0, sizeKb });
+    setView({ name: "solving", elapsed: 0 });
 
     try {
       const fetchPromise = fetch("/api/solve", {
@@ -188,7 +146,7 @@ export default function Home() {
       setView({
         name: "error",
         title: "Network error",
-        message: `${msg} at ${secs}s (${sizeKb}KB). Tap to retry.`,
+        message: `${msg} at ${secs}s. Tap to retry.`,
         retry: "lastImage",
       });
     }
@@ -230,13 +188,27 @@ export default function Home() {
       return;
     }
 
-    const image = encodeTinyJpeg(
-      video,
-      video.videoWidth,
-      video.videoHeight,
-      zoom
-    );
-    if (!image) return;
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+
+    const cropFactor = zoom === 2 ? 0.5 : 1.0;
+    const cropW = Math.round(vw * cropFactor);
+    const cropH = Math.round(vh * cropFactor);
+    const sx = Math.round((vw - cropW) / 2);
+    const sy = Math.round((vh - cropH) / 2);
+
+    const scale = Math.min(1, MAX_EDGE / Math.max(cropW, cropH));
+    const outW = Math.round(cropW * scale);
+    const outH = Math.round(cropH * scale);
+
+    const canvas = document.createElement("canvas");
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, outW, outH);
+    const image = canvas.toDataURL("image/jpeg", 0.50);
 
     await sendImageToClaude(image);
   }, [view, zoom, startCamera, sendImageToClaude]);
@@ -272,10 +244,10 @@ export default function Home() {
           {!configured
             ? "MISSING API KEY"
             : view.name === "solving"
-            ? `SOLVING ${view.sizeKb}KB (${view.elapsed}s)`
+            ? `SOLVING (${view.elapsed}s)`
             : view.name === "result"
             ? "TAP TOP FOR NEXT PHOTO"
-            : "TAP ANYWHERE TO SNAP"}
+            : "AIM & TAP TO SOLVE"}
         </span>
 
         <button
@@ -349,7 +321,7 @@ export default function Home() {
             textAlign: "center",
           }}
         >
-          Photo locked ({view.sizeKb}KB) — look away!
+          Photo locked — look away!
           <br />
           Solving... ({view.elapsed}s)
         </div>
@@ -400,7 +372,7 @@ export default function Home() {
       >
         {view.name === "result"
           ? "Swipe to read • Tap top bar for next photo"
-          : "Tap anywhere to snap (≤9KB JPEG)"}
+          : "Tap anywhere to solve (Fast 480p)"}
       </div>
     </main>
   );
