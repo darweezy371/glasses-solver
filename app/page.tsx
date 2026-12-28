@@ -1,8 +1,6 @@
 "use client";
 
-
 import { useCallback, useEffect, useRef, useState } from "react";
-
 
 type View =
   | { name: "camera" }
@@ -10,11 +8,9 @@ type View =
   | { name: "result"; text: string }
   | { name: "error"; title: string; message: string; retry: "camera" | "shutter" };
 
-
-const MAX_EDGE = 960;
+const MAX_EDGE = 768;
 const TAP_GUARD_MS = 700;
-const SOLVE_TIMEOUT_MS = 55000;
-
+const SOLVE_TIMEOUT_MS = 58000;
 
 function cameraError(err: unknown): View {
   const name = err instanceof Error ? err.name : "";
@@ -35,12 +31,10 @@ function cameraError(err: unknown): View {
   };
 }
 
-
 function accessHeaders(): Record<string, string> {
   const code = new URLSearchParams(window.location.search).get("code");
   return code ? { "x-access-code": code } : {};
 }
-
 
 export default function Home() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -48,17 +42,14 @@ export default function Home() {
   const abortRef = useRef<AbortController | null>(null);
   const mountedAtRef = useRef<number>(0);
 
-
   const [view, setView] = useState<View>({ name: "camera" });
   const [zoom, setZoom] = useState<1 | 2>(1);
   const [configured, setConfigured] = useState<boolean>(true);
-
 
   const startCamera = useCallback(async () => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     setView({ name: "camera" });
-
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -78,7 +69,6 @@ export default function Home() {
     }
   }, []);
 
-
   useEffect(() => {
     mountedAtRef.current = Date.now();
     fetch("/api/solve")
@@ -88,7 +78,6 @@ export default function Home() {
       })
       .catch(() => {});
 
-
     startCamera();
     return () => {
       abortRef.current?.abort();
@@ -96,10 +85,8 @@ export default function Home() {
     };
   }, [startCamera]);
 
-
   const snapAndSolve = useCallback(async () => {
     if (Date.now() - mountedAtRef.current < TAP_GUARD_MS) return;
-
 
     if (view.name === "solving") {
       abortRef.current?.abort();
@@ -107,7 +94,6 @@ export default function Home() {
       setView({ name: "camera" });
       return;
     }
-
 
     if (view.name === "error") {
       if (view.retry === "camera") {
@@ -118,12 +104,10 @@ export default function Home() {
       return;
     }
 
-
     if (view.name === "result") {
       setView({ name: "camera" });
       return;
     }
-
 
     const video = videoRef.current;
     if (!video || !video.videoWidth) {
@@ -136,10 +120,8 @@ export default function Home() {
       return;
     }
 
-
     const vw = video.videoWidth;
     const vh = video.videoHeight;
-
 
     const cropFactor = zoom === 2 ? 0.5 : 1.0;
     const cropW = Math.round(vw * cropFactor);
@@ -147,11 +129,9 @@ export default function Home() {
     const sx = Math.round((vw - cropW) / 2);
     const sy = Math.round((vh - cropH) / 2);
 
-
     const scale = Math.min(1, MAX_EDGE / Math.max(cropW, cropH));
     const outW = Math.round(cropW * scale);
     const outH = Math.round(cropH * scale);
-
 
     const canvas = document.createElement("canvas");
     canvas.width = outW;
@@ -159,18 +139,14 @@ export default function Home() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-
     ctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, outW, outH);
-    const image = canvas.toDataURL("image/jpeg", 0.72);
-
+    const image = canvas.toDataURL("image/jpeg", 0.65);
 
     const controller = new AbortController();
     abortRef.current = controller;
     const timer = setTimeout(() => controller.abort(), SOLVE_TIMEOUT_MS);
 
-
     setView({ name: "solving" });
-
 
     try {
       const res = await fetch("/api/solve", {
@@ -183,15 +159,12 @@ export default function Home() {
         signal: controller.signal,
       });
 
-
       clearTimeout(timer);
-
 
       const data = (await res.json().catch(() => ({}))) as {
         solution?: string;
         error?: string;
       };
-
 
       if (!res.ok) {
         setView({
@@ -203,12 +176,11 @@ export default function Home() {
         return;
       }
 
-
       setView({ name: "result", text: data.solution || "No answer returned." });
     } catch (err) {
       clearTimeout(timer);
       const isAbort = err instanceof Error && err.name === "AbortError";
-      const detail = isAbort ? "Request timed out (55s)" : err instanceof Error ? err.message : "Connection dropped";
+      const detail = isAbort ? "Request timed out (58s)" : err instanceof Error ? err.message : "Connection dropped";
       setView({
         name: "error",
         title: "Network error",
@@ -219,7 +191,6 @@ export default function Home() {
       abortRef.current = null;
     }
   }, [view, zoom, startCamera]);
-
 
   return (
     <main
@@ -257,7 +228,6 @@ export default function Home() {
             : "AIM & TAP TO SOLVE"}
         </span>
 
-
         <button
           type="button"
           onClick={(e) => {
@@ -277,7 +247,6 @@ export default function Home() {
           {zoom}x ZOOM
         </button>
       </div>
-
 
       {view.name === "camera" && (
         <div
@@ -317,7 +286,6 @@ export default function Home() {
         </div>
       )}
 
-
       {view.name === "solving" && (
         <div
           style={{
@@ -336,7 +304,6 @@ export default function Home() {
         </div>
       )}
 
-
       {view.name === "result" && (
         <div
           onClick={(e) => e.stopPropagation()}
@@ -353,7 +320,6 @@ export default function Home() {
           {view.text}
         </div>
       )}
-
 
       {view.name === "error" && (
         <div
@@ -373,7 +339,6 @@ export default function Home() {
           </div>
         </div>
       )}
-
 
       <div
         style={{
