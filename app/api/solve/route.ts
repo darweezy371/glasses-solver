@@ -9,7 +9,7 @@ const MAX_IMAGE_CHARS = 4_000_000;
 const PROMPT =
   "You are an ultra-accurate academic and math solver for smart glasses. Your #1 priority is getting EVERY SINGLE QUESTION 100% RIGHT.\n" +
   "1. ORIENTATION & PIXEL-LEVEL READING: Check if the page is rotated 90 degrees and read it upright. Read every digit, negative sign, fraction bar, radical, and superscript exponent carefully. Distinguish 2 (curved top + flat bottom), 3 (two open curves on left, no vertical stem), and 4 (sharp angular top/crossbar + vertical stem). Never guess a blurry digit—use surrounding algebraic/calculus structure to confirm.\n" +
-  "2. FAST VERIFICATION: Quickly double-check every copied exponent/sign against the image and verify each answer (plug back in, check derivative/limit, or verify passage/rule) before writing it.\n" +
+  "2. DOUBLE-CHECK: Verify every copied exponent/sign against the image and check your arithmetic/algebra before writing each answer.\n" +
   "3. ALL QUESTIONS IN ORDER: If multiple numbered questions are visible (up to 10 or more, such as 1 through 10), solve EVERY single numbered question in exact numerical order—never skip or combine any question.\n" +
   "4. SMART GLASSES OUTPUT FORMAT (WORK FIRST, SUMMARY AT BOTTOM):\n" +
   "- First, list the concise work/reasoning for each question in order:\n" +
@@ -69,6 +69,7 @@ export async function POST(request: Request) {
   try {
     const res = await fetch(API_URL, {
       method: "POST",
+      signal: AbortSignal.timeout(45000),
       headers: {
         "Content-Type": "application/json",
         "x-api-key": apiKey,
@@ -76,13 +77,7 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: 1800,
-        thinking: {
-          type: "adaptive",
-        },
-        output_config: {
-          effort: "low",
-        },
+        max_tokens: 1500,
         messages: [
           {
             role: "user",
@@ -126,6 +121,6 @@ export async function POST(request: Request) {
     return Response.json({ solution });
   } catch (err) {
     const timedOut = err instanceof Error && err.name === "TimeoutError";
-    return fail(timedOut ? "Claude took too long. Try again." : "Could not reach Claude.", 502);
+    return fail(timedOut ? "Claude took over 45s. Try closer/2x zoom." : "Could not reach Claude.", 502);
   }
 }
