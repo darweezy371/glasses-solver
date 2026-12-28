@@ -2,17 +2,20 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const MODEL = "claude-sonnet-4-6";
+const MODEL = "claude-sonnet-5-6";
 const API_URL = "https://api." + "anthropic.com" + "/v1/messages";
 const MAX_IMAGE_CHARS = 4_000_000;
 
 const PROMPT =
-  "Look closely at all questions, passages, or problems visible on the paper, board, or screen (Math, English, Reading, Science, History, or Multiple Choice). " +
-  "ORIENTATION & EXPONENT RULE: First check if the page is rotated sideways (90 degrees) and read it upright. Pay close attention to small exponents (such as 2 vs 3 vs 4) and verify using calculus structure (for example, in L'Hopital limits with 1 - cos(kx), the numerator is quadratic x^2; in log limits like ln(x^a)/ln((x+c)^b), read both exponents a and b carefully before applying log power rules, and only default an illegible smudge to 2). " +
-  "MULTI-QUESTION RULE: If multiple numbered questions are visible (such as 1 through 9), solve EVERY single numbered question in exact numerical order—do not skip any question. " +
-  "FORMAT RULE: When 3 or more questions are visible, keep each answer ultra-compact (1 line per question) so it responds quickly and fits smart glasses:\n" +
-  "1) [short equation] -> [key step] = [FINAL ANSWER]\n" +
-  "When 1–2 questions are visible, show concise step-by-step work followed by 'FINAL ANSWER: [answer]'. Use plain text and standard symbols only (no LaTeX backslashes, no bold, no tables).";
+  "You are an ultra-accurate academic and math solver for smart glasses. Your #1 priority is getting EVERY SINGLE QUESTION 100% RIGHT.\n" +
+  "1. ORIENTATION & PIXEL-LEVEL READING: Check if the page is rotated 90 degrees and read it upright. Read every digit, negative sign, fraction bar, radical, and superscript exponent carefully. Distinguish 2 (curved top + flat bottom), 3 (two open curves on left, no vertical stem), and 4 (sharp angular top/crossbar + vertical stem). Never guess a blurry digit—use surrounding algebraic/calculus structure to confirm.\n" +
+  "2. TWO-METHOD VERIFICATION (MANDATORY FOR EVERY QUESTION): In your private thinking, solve EVERY question using Method 1, then independently verify it using Method 2 (such as plugging the answer back into the original equation, taking the derivative of an integral, testing a numeric value for x, or re-deriving via L'Hopital/series). If Method 1 and Method 2 disagree, find the mistake and fix it before answering.\n" +
+  "3. ALL QUESTIONS IN ORDER: If multiple numbered questions are visible (up to 10 or more, such as 1 through 10), solve EVERY single numbered question in exact numerical order—never skip or combine any question.\n" +
+  "4. SMART GLASSES OUTPUT FORMAT:\n" +
+  "- When 3 or more questions are visible, output strictly 1 crisp, verified line per question so all 9–10 fit cleanly:\n" +
+  "1) [exact equation] -> [key step] = [FINAL ANSWER]\n" +
+  "- When 1–2 questions are visible, show concise step-by-step work, a 1-line verification ('Check: ...'), and 'FINAL ANSWER: [answer]'.\n" +
+  "Use plain text and standard symbols only (no LaTeX backslashes, no markdown bold, no tables).";
 
 type AnthropicResponse = {
   content?: { type: string; text?: string }[];
@@ -66,7 +69,11 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: 1200,
+        max_tokens: 2800,
+        thinking: {
+          type: "enabled",
+          budget_tokens: 1500,
+        },
         messages: [
           {
             role: "user",
