@@ -6,6 +6,8 @@ const MODEL = "claude-sonnet-4-6";
 const API_URL = "https://api." + "anthropic.com" + "/v1/messages";
 const MAX_IMAGE_CHARS = 4_000_000;
 
+const chunkStore = new Map<string, { parts: string[]; updatedAt: number }>();
+
 const PROMPT =
   "Solve every numbered question visible on the page or screen (Math, English, Reading, Science, History, Government, Multiple Choice).\n" +
   "1. ORIENTATION & EXPONENTS: If rotated 90 degrees, read upright. Read every digit, negative sign, fraction, and superscript exponent carefully (distinguish 2 vs 3 vs 4 using algebraic/calculus structure; never default an exponent to 2 without checking).\n" +
@@ -29,31 +31,9 @@ type AnthropicResponse = {
 
 const fail = (error: string, status: number) => Response.json({ error }, { status });
 
-export function GET() {
-  return Response.json({ configured: Boolean(process.env.ANTHROPIC_API_KEY) });
-}
-
-export async function POST(request: Request) {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    return fail("API key missing. Set ANTHROPIC_API_KEY and redeploy.", 500);
-  }
-
-  const accessCode = process.env.ACCESS_CODE;
-  if (accessCode && request.headers.get("x-access-code") !== accessCode) {
-    return fail("Invalid access code.", 401);
-  }
-
-  let body: { image?: unknown };
-  try {
-    body = await request.json();
-  } catch {
-    return fail("Invalid request body.", 400);
-  }
-
-  const raw = typeof body.image === "string" ? body.image : "";
-  const match = raw.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/);
-  const mediaType = match ? match[1] : "image/jpeg";
+async function solveBase64Image(raw: string, apiKey: string): Promise<Response> {
+  const isPng = raw.startsWith("data:image/png");
+  const mediaType = isPng ? "image/png" : "image/jpeg";
   const image = raw.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, "").trim();
 
   if (!image) return fail("No photo received.", 400);
@@ -115,4 +95,68 @@ export async function POST(request: Request) {
     const timedOut = err instanceof Error && err.name === "TimeoutError";
     return fail(timedOut ? "Claude took too long. Try again." : "Could not reach Claude.", 502);
   }
+}
+
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const id = searchParams.get("id");
+
+  if (!id) {
+    return Response.json({ configured: Boolean(process.env.ANTHROPIC_API_KEY) });
+  }
+
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) return fail("API key missing. Set ANTHROPIC_API_KEY and redeploy.", 500);
+
+  const accessCode = process.env.ACCESS_CODE;
+  if (accessCode && request.headers.get("x-access-code") !== accessCode) {
+    return fail("Invalid access code.", 401);
+  }
+
+  const idx = Number(searchParams.get("i") ?? "0");
+  const total = Number(searchParams.get("n") ?? "1");
+  const part = searchParams.get("d") ?? "";
+
+  const now = Date.now();
+  for (const [k, v] of chunkStore.entries()) {
+    if (now - v.updatedAt > 120_000) chunkStore.delete(k);
+  }
+
+  let entry = chunkStore.get(id);
+  if (!entry) {
+    entry = { parts: new Array(total).fill(""), updatedAt: now };
+    chunkStore.set(id, entry);
+  }
+  entry.parts[idx] = part;
+  entry.updatedAt = now;
+
+  if (idx < total - 1) {
+    return Response.json({ ok: true, received: idx + 1, total });
+  }
+
+  const fullImage = entry.parts.join("");
+  chunkStore.delete(id);
+  return solveBase64Image(fullImage, apiKey);
+}
+
+export async function POST(request: Request) {
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) {
+    return fail("API key missing. Set ANTHROPIC_API_KEY and redeploy.", 500);
+  }
+
+  const accessCode = process.env.ACCESS_CODE;
+  if (accessCode && request.headers.get("x-access-code") !== accessCode) {
+    return fail("Invalid access code.", 401);
+  }
+
+  let body: { image?: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return fail("Invalid request body.", 400);
+  }
+
+  const raw = typeof body.image === "string" ? body.image : "";
+  return solveBase64Image(raw, apiKey);
 }
