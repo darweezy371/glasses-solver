@@ -8,7 +8,7 @@ type View =
   | { name: "result"; text: string }
   | { name: "error"; title: string; message: string; retry: "camera" | "lastImage" };
 
-const MAX_EDGE = 896;
+const MAX_EDGE = 640;
 const CHUNK_SIZE = 1500;
 const TAP_GUARD_MS = 500;
 
@@ -56,8 +56,8 @@ export default function Home() {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: "environment",
-          width: { ideal: 1920 },
-          height: { ideal: 1080 },
+          width: { ideal: 640 },
+          height: { ideal: 480 },
         },
         audio: false,
       });
@@ -179,7 +179,7 @@ export default function Home() {
 
     if (view.name === "solving") {
       reqIdRef.current += 1;
-      setView({ name: "camera" });
+      await startCamera();
       return;
     }
 
@@ -189,13 +189,13 @@ export default function Home() {
       } else if (lastImageRef.current) {
         await sendImageInMicroChunks(lastImageRef.current);
       } else {
-        setView({ name: "camera" });
+        await startCamera();
       }
       return;
     }
 
     if (view.name === "result") {
-      setView({ name: "camera" });
+      await startCamera();
       return;
     }
 
@@ -209,6 +209,10 @@ export default function Home() {
       });
       return;
     }
+
+    // Pause video and yield 1 frame before canvas readback so glasses GPU doesn't OOM
+    video.pause();
+    await new Promise((r) => setTimeout(r, 60));
 
     const vw = video.videoWidth;
     const vh = video.videoHeight;
@@ -230,7 +234,11 @@ export default function Home() {
     if (!ctx) return;
 
     ctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, outW, outH);
-    const image = canvas.toDataURL("image/jpeg", 0.58);
+    const image = canvas.toDataURL("image/jpeg", 0.55);
+
+    // Stop camera stream while solving to free glasses RAM
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
 
     await sendImageInMicroChunks(image);
   }, [view, zoom, startCamera, sendImageInMicroChunks]);
@@ -394,7 +402,7 @@ export default function Home() {
       >
         {view.name === "result"
           ? "Swipe to read • Tap top bar for next photo"
-          : "Tap anywhere to snap & solve on glasses"}
+          : "Tap anywhere to snap & solve (Safe 480p)"}
       </div>
     </main>
   );
