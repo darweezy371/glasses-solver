@@ -105,9 +105,8 @@ async function solveBase64Image(raw: string, apiKey: string): Promise<Response> 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
 
-  // Reassemble base64 from x-c0..x-c15 headers if present, else fall back to ?d=
   let headerPayload = "";
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 32; i++) {
     const part = request.headers.get(`x-c${i}`);
     if (!part) break;
     headerPayload += part;
