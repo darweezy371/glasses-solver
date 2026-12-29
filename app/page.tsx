@@ -115,7 +115,7 @@ export default function Home() {
     try {
       const chunkHeaders: Record<string, string> = { ...accessHeaders() };
       let idx = 0;
-      for (let offset = 0; offset < base64Only.length && idx < 16; offset += HEADER_CHUNK_SIZE) {
+      for (let offset = 0; offset < base64Only.length && idx < 32; offset += HEADER_CHUNK_SIZE) {
         chunkHeaders[`x-c${idx}`] = base64Only.slice(offset, offset + HEADER_CHUNK_SIZE);
         idx++;
       }
@@ -387,7 +387,7 @@ export default function Home() {
       >
         {view.name === "result"
           ? "Swipe to read • Tap top bar for next photo"
-          : "Tap anywhere to snap & solve (Full 1280p HD)"}
+          : "Tap anywhere to snap & solve (Full 1080p HD)"}
       </div>
     </main>
   );
