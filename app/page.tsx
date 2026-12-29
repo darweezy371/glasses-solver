@@ -8,7 +8,7 @@ type View =
   | { name: "result"; text: string }
   | { name: "error"; title: string; message: string; retry: "camera" | "lastImage" };
 
-const MAX_EDGE = 1280;
+const MAX_EDGE = 1920;
 const TAP_GUARD_MS = 500;
 const HEADER_CHUNK_SIZE = 3500;
 
@@ -219,7 +219,7 @@ export default function Home() {
     if (!ctx) return;
 
     ctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, outW, outH);
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
     const base64Only = dataUrl.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, "");
 
     streamRef.current?.getTracks().forEach((t) => t.stop());
