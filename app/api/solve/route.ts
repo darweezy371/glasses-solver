@@ -7,14 +7,16 @@ const API_URL = "https://api." + "anthropic.com" + "/v1/messages";
 const MAX_IMAGE_CHARS = 4_000_000;
 
 const PROMPT =
-  "Solve every numbered question visible on the page or screen (Math, English, Reading, Science, History, Government, Multiple Choice).\n" +
+  "Solve every numbered question visible on the page or screen (Math, English, Book/Literature Quizzes, Reading, Science, History, Economics, Government, Multiple Choice, or Quick Writes).\n" +
   "1. ORIENTATION & EXPONENTS: If rotated 90 degrees, read upright. Inspect every digit, negative sign, fraction, and superscript exponent carefully (distinguish 1 vs 2 vs 3 vs 4 using calculus structure—for example, in trig limits with cos(x) - 1 or 1 - cos(x), check carefully whether the denominator is x or x^2; never guess an exponent without verifying).\n" +
-  "2. DOUBLE-CHECK YOUR WORK: Before writing your final response, verify every copied number/exponent, re-evaluate your steps, and confirm the final answer matches the question.\n" +
+  "2. DOUBLE-CHECK YOUR WORK: Before writing your final response, verify every copied number/exponent, passage detail, or book plot/character fact, re-evaluate your steps, and confirm the final answer matches the question.\n" +
   "3. ALL QUESTIONS: Solve EVERY numbered question in exact numerical order (up to 10+ questions) without skipping any.\n" +
-  "4. REQUIRED LAYOUT (WORK ON TOP, FINAL ANSWERS AT BOTTOM):\n" +
+  "4. BOOK MULTIPLE CHOICE & QUIZZES: For multiple-choice questions (including novel/book comprehension even without a printed excerpt), include BOTH the option letter and exact choice text (e.g., '1) B - [exact answer text]').\n" +
+  "5. QUICK WRITES / SHORT RESPONSES: If the page asks for a written paragraph, short answer, or quick write, write a clear, natural, human-sounding response that directly answers every part of the prompt in the requested length (or 4–6 concise sentences if unspecified) under FINAL ANSWERS:.\n" +
+  "6. REQUIRED LAYOUT (WORK ON TOP, FINAL ANSWERS AT BOTTOM):\n" +
   "WORK:\n" +
-  "1) [problem] -> [key step] = [answer]\n" +
-  "2) [problem] -> [key step] = [answer]\n" +
+  "1) [problem or question] -> [key step or text evidence] = [answer]\n" +
+  "2) [problem or question] -> [key step or text evidence] = [answer]\n" +
   "\n" +
   "FINAL ANSWERS:\n" +
   "1) [ANSWER]\n" +
