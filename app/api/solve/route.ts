@@ -8,7 +8,7 @@ const MAX_IMAGE_CHARS = 4_000_000;
 
 const PROMPT =
   "Solve every numbered question visible on the page or screen (Math, English, Reading, Science, History, Government, Multiple Choice).\n" +
-  "1. ORIENTATION & EXPONENTS: If rotated 90 degrees, read upright. Inspect every digit, negative sign, fraction, and superscript exponent carefully (distinguish 2 vs 3 vs 4 using algebraic and calculus structure; never guess an exponent without verifying).\n" +
+  "1. ORIENTATION & EXPONENTS: If rotated 90 degrees, read upright. Inspect every digit, negative sign, fraction, and superscript exponent carefully (distinguish 1 vs 2 vs 3 vs 4 using calculus structure—for example, in trig limits with cos(x) - 1 or 1 - cos(x), check carefully whether the denominator is x or x^2; never guess an exponent without verifying).\n" +
   "2. DOUBLE-CHECK YOUR WORK: Before writing your final response, verify every copied number/exponent, re-evaluate your steps, and confirm the final answer matches the question.\n" +
   "3. ALL QUESTIONS: Solve EVERY numbered question in exact numerical order (up to 10+ questions) without skipping any.\n" +
   "4. REQUIRED LAYOUT (WORK ON TOP, FINAL ANSWERS AT BOTTOM):\n" +
